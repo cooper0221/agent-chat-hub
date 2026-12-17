@@ -47,7 +47,7 @@ def pick_port():
     for p in range(DEFAULT_PORT, DEFAULT_PORT + 20):
         if port_free(p):
             return p
-    raise RuntimeError("找不到可用端口")
+    raise RuntimeError(hub.tr("找不到可用端口", "No free port found"))
 
 
 def main():
@@ -82,8 +82,8 @@ def main():
     tray = pystray.Icon(
         "agent_chat_hub", Image.open(ICON_PATH), APP_NAME,
         menu=pystray.Menu(
-            pystray.MenuItem("打开", show_window, default=True),  # default：左键单击托盘图标
-            pystray.MenuItem("退出", quit_app),
+            pystray.MenuItem(lambda _: hub.tr("打开", "Open"), show_window, default=True),  # default：左键单击托盘图标
+            pystray.MenuItem(lambda _: hub.tr("退出", "Quit"), quit_app),
         ))
 
     def on_closing():
@@ -93,7 +93,8 @@ def main():
         if not state["hinted"]:
             state["hinted"] = True
             try:
-                tray.notify("已缩到右下角托盘，仍在后台运行。右键托盘图标可退出。", APP_NAME)
+                tray.notify(hub.tr("已缩到右下角托盘，仍在后台运行。右键托盘图标可退出。",
+                                    "Still running in the system tray. Right-click the tray icon to quit."), APP_NAME)
             except Exception:
                 pass
         return False  # 取消真正的关闭

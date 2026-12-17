@@ -103,7 +103,7 @@ def _delete_claude(sid, path, trash_dir):
 
 def _delete_workbuddy(sid, path, trash_dir):
     if not os.path.exists(ns.WB_DB):
-        raise RuntimeError("找不到 WorkBuddy 数据库")
+        raise RuntimeError(ns.tr("找不到 WorkBuddy 数据库", "WorkBuddy database not found"))
     db = sqlite3.connect(ns.WB_DB, timeout=15)
     try:
         exists = db.execute("select 1 from sessions where id=?", (sid,)).fetchone()
@@ -125,7 +125,7 @@ def codex_rpc(method, params, timeout=60):
     """临时启动一个 Codex app-server，调用一次它自己的接口。"""
     exe = shutil.which("codex.cmd") or shutil.which("codex")
     if not exe:
-        raise RuntimeError("找不到 codex 命令，无法调用 Codex 的删除接口")
+        raise RuntimeError(ns.tr("找不到 codex 命令，无法调用 Codex 的删除接口", "The codex command was not found, so Codex's delete API cannot be called"))
     p = subprocess.Popen([exe, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8", cwd=os.path.expanduser("~"),
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -151,9 +151,9 @@ def codex_rpc(method, params, timeout=60):
                 time.sleep(0.05)
             r = result.get(i)
             if not r:
-                raise RuntimeError(f"Codex 没有响应 {m}")
+                raise RuntimeError(ns.tr(f"Codex 没有响应 {m}", f"Codex did not respond to {m}"))
             if "error" in r:
-                raise RuntimeError(f"Codex 返回错误：{r['error'].get('message', r['error'])}")
+                raise RuntimeError(ns.tr("Codex 返回错误：", "Codex returned an error: ") + str(r['error'].get('message', r['error'])))
             return r.get("result")
         call(1, "initialize", {"clientInfo": {"name": "agent_chat_hub", "version": "1.0"}})
         p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "initialized"}) + "\n")
@@ -245,7 +245,7 @@ def restore(del_id):
     entries = _log_all()
     e = next((x for x in entries if x["del_id"] == del_id and not x.get("restored")), None)
     if not e:
-        raise ValueError("找不到这条删除记录")
+        raise ValueError(ns.tr("找不到这条删除记录", "Deletion record not found"))
     restored_src = set()
     for src, dst in reversed(e.get("moves", [])):
         if src is None:  # Claude 的删除标记

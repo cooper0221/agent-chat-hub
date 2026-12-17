@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlparse
 
 import native_sync
 import session_delete
+from native_sync import tr, ui_lang
 
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.path.join(HOME, ".claude", "projects")
@@ -351,18 +352,19 @@ def safe_name(s, n=40):
 def session_markdown(s):
     name = AGENT_NAMES[s["agent"]]
     lines = [
-        f"# [{name}] {s['title'] or '(无标题)'}",
+        f"# [{name}] {s['title'] or tr('(无标题)', '(untitled)')}",
         "",
-        f"- 来源智能体：{name}",
-        f"- 会话 ID：{s['id']}",
-        f"- 工作区：{s['cwd']}",
-        f"- 时间：{fmt_time(s['messages'][0]['ts'])} ~ {fmt_time(s['messages'][-1]['ts'])}",
+        tr(f"- 来源智能体：{name}", f"- Agent: {name}"),
+        tr(f"- 会话 ID：{s['id']}", f"- Session ID: {s['id']}"),
+        tr(f"- 工作区：{s['cwd']}", f"- Workspace: {s['cwd']}"),
+        tr("- 时间：", "- Time: ") + f"{fmt_time(s['messages'][0]['ts'])} ~ {fmt_time(s['messages'][-1]['ts'])}",
         "",
-        "> 本文件由 agent_chat_hub.py 自动导出，只包含用户与智能体的对话正文（不含工具调用细节）。",
+        tr("> 本文件由 Agent Chat Hub 自动导出，只包含用户与智能体的对话正文（不含工具调用细节）。",
+           "> Exported by Agent Chat Hub. Contains only the user/assistant messages (no tool-call details)."),
         "",
     ]
     for m in s["messages"]:
-        who = "用户" if m["role"] == "user" else name
+        who = tr("用户", "User") if m["role"] == "user" else name
         lines += [f"## {who} · {fmt_time(m['ts'])}", "", m["text"], ""]
     return "\n".join(lines)
 
@@ -370,7 +372,7 @@ def session_markdown(s):
 def export_session(s):
     folder = os.path.join(s["cwd"], HISTORY_DIRNAME)
     if not os.path.isdir(s["cwd"]):
-        raise FileNotFoundError(f"工作区文件夹不存在：{s['cwd']}")
+        raise FileNotFoundError(tr(f"工作区文件夹不存在：{s['cwd']}", f"Workspace folder not found: {s['cwd']}"))
     os.makedirs(folder, exist_ok=True)
     day = dt.datetime.fromtimestamp(s["messages"][0]["ts"] / 1000).strftime("%Y%m%d-%H%M")
     fname = f"{day}_{s['agent']}_{safe_name(s['title'])}_{s['id'][:8]}.md"
@@ -393,6 +395,10 @@ def write_history_index(cwd):
 
 def handoff_prompt(s, rel, target):
     src = AGENT_NAMES[s["agent"]]
+    if ui_lang() == "en":
+        return (f"I previously worked on \"{s['title'] or 'Untitled'}\" in this workspace with {src}. "
+                f"The full conversation is exported to `{rel}` (relative to this workspace). "
+                f"Please read it to get the context and progress, briefly summarize the current state, then help me continue.")
     return (f"我之前在 {src} 里处理过这个工作区的任务「{s['title'] or '未命名'}」。"
             f"完整对话记录已导出到 `{rel}`（相对当前工作区）。"
             f"请先阅读这个文件了解上下文和进度，然后简要说明你理解到的当前状态，再接着帮我继续。")
@@ -463,7 +469,7 @@ def delete_with_copies(agent, sid, copies=False):
     INDEX.refresh()
     s = INDEX.get(agent, sid)
     if not s:
-        raise ValueError("会话不存在或已删除")
+        raise ValueError(tr("会话不存在或已删除", "Session not found or deleted"))
     targets = [s] + ([INDEX.get(c["agent"], c["id"]) for c in live_copies(agent, sid)] if copies else [])
     done = [session_delete.delete(t) for t in targets if t]
     INDEX.refresh()
@@ -533,7 +539,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/native_sync":
                 s = INDEX.get(data.get("agent"), data.get("id"))
                 if not s:
-                    return self.send_json({"error": "会话不存在"}, 404)
+                    return self.send_json({"error": tr("会话不存在", "Session not found")}, 404)
                 return self.send_json(smart_sync(s, data.get("target"), bool(data.get("force_new"))))
             if u.path == "/api/delete":
                 return self.send_json(delete_with_copies(data.get("agent"), data.get("id"), bool(data.get("copies"))))
@@ -548,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/handoff":
                 s = INDEX.get(data.get("agent"), data.get("id"))
                 if not s:
-                    return self.send_json({"error": "会话不存在"}, 404)
+                    return self.send_json({"error": tr("会话不存在", "Session not found")}, 404)
                 path, rel = export_session(s)
                 self.send_json({"file": path, "rel": rel,
                                 "prompt": handoff_prompt(s, rel, data.get("target"))})
@@ -565,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 SETTINGS_PATH = os.path.join(native_sync.HUB_DIR, "settings.json")
-SETTINGS_KEYS = {"theme": str, "font": str, "fs": (int, float), "lh": str, "width": str, "zoom": (int, float)}
+SETTINGS_KEYS = {"theme": str, "font": str, "fs": (int, float), "lh": str, "width": str, "zoom": (int, float), "lang": str}
 
 
 def load_settings():

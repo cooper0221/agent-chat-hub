@@ -36,6 +36,8 @@ Everything runs locally. Nothing is uploaded anywhere.
   running in the tray.
 - **Appearance.** Light, dark, eye-care (sepia) or follow-system theme; font, chat font size, line
   spacing, content width and UI zoom.
+- **English / Chinese UI.** Switch with the globe button in the top bar. The default follows your
+  system language.
 
 ## Supported agents
 
@@ -116,7 +118,6 @@ User data (settings, logs, backups, trash) lives in `~/.agent-chat-hub/`.
   an update, the viewer usually still works.
 - Only user and assistant text messages are shown and synced. Tool calls, file diffs and images
   are not.
-- The UI text is currently Chinese.
 
 ## Disclaimer
 

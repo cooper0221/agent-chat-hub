@@ -36,6 +36,28 @@ AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "workbuddy": "WorkBuddy"}
 PROCESS_NAMES = {"codex": ["codex.exe"], "workbuddy": ["workbuddy-app.exe"], "claude": ["claude.exe"]}
 
 
+# ---------------------------------------------------------------- language
+def ui_lang():
+    """界面语言：设置里选的；没选过就跟随系统（中文系统 → zh，其他 → en）。"""
+    try:
+        with open(os.path.join(HUB_DIR, "settings.json"), encoding="utf-8") as f:
+            v = json.load(f).get("lang")
+        if v in ("zh", "en"):
+            return v
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        import ctypes
+        return "zh" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x04 else "en"
+    except Exception:
+        import locale
+        return "zh" if (locale.getlocale()[0] or "").lower().startswith(("zh", "chinese")) else "en"
+
+
+def tr(zh, en):
+    return en if ui_lang() == "en" else zh
+
+
 # ---------------------------------------------------------------- common helpers
 def uuid7(ms=None):
     ms = int(ms if ms is not None else time.time() * 1000)
@@ -125,7 +147,9 @@ def merge_turns(messages, lead="（以下是之前的对话）"):
 
 
 def synced_title(session):
-    return f"[来自{AGENT_NAMES[session['agent']]}] {session['title'] or '未命名'}"[:120]
+    name = AGENT_NAMES[session["agent"]]
+    title = session["title"] or tr("未命名", "Untitled")
+    return (tr(f"[来自{name}] ", f"[from {name}] ") + title)[:120]
 
 
 # ---------------------------------------------------------------- Codex
@@ -140,7 +164,8 @@ def codex_template():
         p = plain_path(r["rollout_path"])
         if os.path.exists(p) and os.path.getsize(p) < 3_000_000:
             return dict(r), p
-    raise RuntimeError("找不到可作模板的 Codex Desktop 会话，请先在 Codex 里随便聊一句")
+    raise RuntimeError(tr("找不到可作模板的 Codex Desktop 会话，请先在 Codex 里随便聊一句",
+                          "No Codex Desktop session found to use as a template. Send any message in Codex first."))
 
 
 def codex_header(tpl_path):
@@ -157,7 +182,7 @@ def codex_header(tpl_path):
             break
         header.append(d)
     if not header or header[0]["type"] != "session_meta":
-        raise RuntimeError("Codex 模板格式不认识")
+        raise RuntimeError(tr("Codex 模板格式不认识", "Unrecognized Codex session format"))
     return header
 
 
@@ -357,7 +382,8 @@ def inject_workbuddy(session, cwd):
                 or db.execute("select * from sessions where deleted_at is null and is_playground=0 "
                               "order by updated_at desc limit 1").fetchone()
             if not tpl:
-                raise RuntimeError("找不到可作模板的 WorkBuddy 会话，请先在 WorkBuddy 里随便聊一句")
+                raise RuntimeError(tr("找不到可作模板的 WorkBuddy 会话，请先在 WorkBuddy 里随便聊一句",
+                                      "No WorkBuddy session found to use as a template. Send any message in WorkBuddy first."))
             # 找到该文件夹对应的「空间」，没有就照 WorkBuddy 的格式建一个
             space_id = None
             for sp in db.execute("select * from spaces where deleted_at=-1 or deleted_at is null"):
@@ -449,7 +475,8 @@ def claude_app_dir():
         tpl = max(mine or files, key=os.path.getmtime) if (mine or files) else None
         return d, tpl
     if not files:
-        raise RuntimeError("没找到 Claude 桌面端的会话目录，请先在 Claude 的 Code 标签页里开一个会话")
+        raise RuntimeError(tr("没找到 Claude 桌面端的会话目录，请先在 Claude 的 Code 标签页里开一个会话",
+                              "Claude desktop session folder not found. Start a session in Claude's Code tab first."))
     latest = max(files, key=os.path.getmtime)
     return os.path.dirname(latest), latest
 
@@ -621,7 +648,7 @@ def append_claude(entry, turns):
                 model = (d.get("message") or {}).get("model") or model
     meta = json.load(open(meta_path, encoding="utf-8")) if os.path.exists(meta_path) else {}
     if not last:
-        raise RuntimeError("Claude 那边的会话记录不完整，无法追加")
+        raise RuntimeError(tr("Claude 那边的会话记录不完整，无法追加", "The Claude session is incomplete; cannot append"))
     model = model if model and not model.startswith("<") else meta.get("model") or "claude-opus-5-5"
     base = {"isSidechain": False, "userType": "external", "cwd": last.get("cwd"),
             "sessionId": last.get("sessionId"), "version": claude_version(), "gitBranch": last.get("gitBranch", "")}
@@ -647,14 +674,14 @@ INJECTORS = {"codex": inject_codex, "workbuddy": inject_workbuddy, "claude": inj
 # ---------------------------------------------------------------- public API
 def sync(session, target):
     if target not in INJECTORS:
-        raise ValueError("未知目标")
+        raise ValueError(tr("未知目标", "Unknown target"))
     if target == session["agent"]:
-        raise ValueError("不能同步给自己")
+        raise ValueError(tr("不能同步给自己", "Cannot sync a session to its own agent"))
     if not session.get("messages"):
-        raise ValueError("这个会话没有内容")
+        raise ValueError(tr("这个会话没有内容", "This session has no messages"))
     cwd = canonical_cwd(session["cwd"])
     if not os.path.isdir(cwd):
-        raise FileNotFoundError(f"工作区文件夹不存在：{cwd}")
+        raise FileNotFoundError(tr(f"工作区文件夹不存在：{cwd}", f"Workspace folder not found: {cwd}"))
     result = INJECTORS[target](session, cwd)
     entry = {"at": now_ms(), "source": {"agent": session["agent"], "id": session["id"], "title": session["title"]},
              "target": target, "cwd": cwd, **result}
@@ -747,7 +774,7 @@ def undo(target_id):
     entries = history()
     e = next((x for x in entries if x.get("target_id") == target_id and not x.get("undone")), None)
     if not e:
-        raise ValueError("找不到这条同步记录")
+        raise ValueError(tr("找不到这条同步记录", "Sync record not found"))
     for f in e["files"]:
         for x in (f, f + ".zst"):
             if os.path.exists(x):

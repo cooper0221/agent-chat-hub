@@ -9,13 +9,14 @@ const FONTS={default:'-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft Y
   song:'"Noto Serif SC","Source Han Serif SC","Songti SC","SimSun",serif',
   kai:'"LXGW WenKai","LXGW WenKai Screen","KaiTi","STKaiti",serif',
   mono:'"Cascadia Mono",Consolas,"Microsoft YaHei UI",monospace'};
-const DEF_SET={theme:'system',font:'default',fs:14.5,lh:'normal',width:'normal',zoom:1};
+const DEF_SET={theme:'system',font:'default',fs:14.5,lh:'normal',width:'normal',zoom:1,lang:/^zh/i.test(navigator.language||'')?'zh':'en'};
+const L=(zh,en)=>SET.lang==='en'?en:zh;
 let SET=Object.assign({},DEF_SET,window.HUB_SETTINGS||{});
 function applySet(){const r=document.documentElement;r.dataset.theme=SET.theme;
   r.style.setProperty('--font',FONTS[SET.font]||FONTS.default);r.style.setProperty('--fs',SET.fs+'px');
   r.style.setProperty('--lh',{compact:1.55,normal:1.75,loose:2}[SET.lh]||1.75);
   r.style.setProperty('--cw',{normal:'820px',wide:'1040px',full:'100%'}[SET.width]||'820px');
-  r.style.zoom=SET.zoom||1;
+  r.style.zoom=SET.zoom||1;r.lang=SET.lang==='en'?'en':'zh-CN';
   r.style.colorScheme=SET.theme==='dark'?'dark':SET.theme==='system'?'light dark':'light'}
 applySet();
 </script>
@@ -86,6 +87,7 @@ header{display:grid;grid-template-columns:1fr minmax(240px,460px) 1fr;align-item
 .seg span:hover{color:var(--text)}
 .seg span.on{color:var(--text);background:var(--chatbg);box-shadow:0 1px 2px rgba(0,0,0,.1)}
 .themes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.themes em{font-style:normal}
 .themes span{cursor:pointer;text-align:center;font-size:11.5px;color:var(--sub);user-select:none}
 .themes i{display:block;height:38px;border-radius:9px;border:2px solid var(--line);margin-bottom:4px;overflow:hidden;position:relative}
 .themes span.on i{border-color:var(--selbar)}.themes span.on{color:var(--text)}
@@ -214,35 +216,36 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
   <div class="brand"><div class="logo"><i style="background:var(--claude)"></i><i style="background:var(--codex)"></i><i style="background:var(--workbuddy)"></i></div>
   <h1>Agent Chat Hub</h1></div>
   <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-  <input type="search" id="q" placeholder="搜索工作区或会话标题"><kbd>Ctrl K</kbd></div>
-  <div class="hbtns"><button class="iconbtn" id="apBtn" title="外观：主题、字体、字号"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span>外观</span></button><button class="iconbtn" id="refresh" title="重新读取三个智能体的记录"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg><span>刷新</span></button></div>
+  <input type="search" id="q" placeholder="搜索工作区或会话标题" data-en-ph="Search workspaces or session titles"><kbd>Ctrl K</kbd></div>
+  <div class="hbtns"><button class="iconbtn" id="langBtn" title="切换语言 / Switch language"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><span id="langLbl">EN</span></button><button class="iconbtn" id="apBtn" title="外观：主题、字体、字号" data-en-title="Appearance: theme, font, size"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span data-en="Appearance">外观</span></button><button class="iconbtn" id="refresh" title="重新读取三个智能体的记录" data-en-title="Reload history from all three agents"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg><span>刷新</span></button></div>
 </header>
 <main>
   <div class="col" id="wsCol">
     <div class="filters" id="filters">
-      <label>按工作区筛选
-        <input id="fWs" list="wsNames" placeholder="输入或选择文件夹名" autocomplete="off"><datalist id="wsNames"></datalist></label>
-      <label>按智能体筛选
-        <div class="agentseg" id="fAgent"><span data-v="" class="on">全部</span><span data-a="claude" class="claude">Claude</span><span data-a="codex" class="codex">Codex</span><span data-a="workbuddy" class="workbuddy">WorkBuddy</span></div></label>
-      <div class="row"><span id="fCount" style="font-size:12px;color:var(--faint)"></span><span style="flex:1"></span><button class="clear" id="fClear">清除筛选</button></div>
+      <label><span data-en="Filter by workspace">按工作区筛选</span>
+        <input id="fWs" list="wsNames" placeholder="输入或选择文件夹名" data-en-ph="Type or pick a folder name" autocomplete="off"><datalist id="wsNames"></datalist></label>
+      <label><span data-en="Filter by agent">按智能体筛选</span>
+        <div class="agentseg" id="fAgent"><span data-v="" class="on" data-en="All">全部</span><span data-a="claude" class="claude">Claude</span><span data-a="codex" class="codex">Codex</span><span data-a="workbuddy" class="workbuddy">WorkBuddy</span></div></label>
+      <div class="row"><span id="fCount" style="font-size:12px;color:var(--faint)"></span><span style="flex:1"></span><button class="clear" id="fClear" data-en="Clear">清除筛选</button></div>
     </div>
     <div id="wsList"></div>
   </div>
-  <div class="col" id="ssList"><div class="empty">选择左侧的工作区</div></div>
-  <div class="col" id="chat"><div class="empty">选择一个会话查看聊天记录</div></div>
+  <div class="col" id="ssList"><div class="empty" data-en="Pick a workspace on the left">选择左侧的工作区</div></div>
+  <div class="col" id="chat"><div class="empty" data-en="Pick a session to read the chat">选择一个会话查看聊天记录</div></div>
 </main>
 <div id="apPanel">
-  <h3>外观<button id="apReset">恢复默认</button></h3>
-  <div class="aprow"><div class="lb">主题</div><div class="themes" id="apTheme">
-    <span data-v="light"><i style="background:#fff;--s:#f1f1ef;--u:#e4e4e7"></i>白天</span>
-    <span data-v="dark"><i style="background:#1b1c1f;--s:#141517;--u:#34353a"></i>夜间</span>
-    <span data-v="eye"><i style="background:#f7f1e3;--s:#ebe2cd;--u:#e0d3b6"></i>护眼</span>
-    <span data-v="system"><i style="background:linear-gradient(135deg,#fff 50%,#1b1c1f 50%);--s:transparent;--u:transparent"></i>跟随系统</span></div></div>
-  <div class="aprow"><div class="lb">字体</div><div class="seg" id="apFont"><span data-v="default">默认</span><span data-v="hei">黑体</span><span data-v="song">宋体</span><span data-v="kai">楷体</span><span data-v="mono">等宽</span></div></div>
-  <div class="aprow"><div class="lb">聊天字号<b id="apFsV"></b></div><input type="range" id="apFs" min="12" max="20" step="0.5"></div>
-  <div class="aprow"><div class="lb">行距</div><div class="seg" id="apLh"><span data-v="compact">紧凑</span><span data-v="normal">标准</span><span data-v="loose">宽松</span></div></div>
-  <div class="aprow"><div class="lb">对话宽度</div><div class="seg" id="apWidth"><span data-v="normal">标准</span><span data-v="wide">较宽</span><span data-v="full">铺满</span></div></div>
-  <div class="aprow"><div class="lb">界面缩放</div><div class="seg" id="apZoom"><span data-v="0.9">90%</span><span data-v="1">100%</span><span data-v="1.1">110%</span><span data-v="1.25">125%</span></div></div>
+  <h3><span data-en="Appearance">外观</span><button id="apReset" data-en="Reset">恢复默认</button></h3>
+  <div class="aprow"><div class="lb">语言 · Language</div><div class="seg" id="apLang"><span data-v="zh">中文</span><span data-v="en">English</span></div></div>
+  <div class="aprow"><div class="lb" data-en="Theme">主题</div><div class="themes" id="apTheme">
+    <span data-v="light"><i style="background:#fff;--s:#f1f1ef;--u:#e4e4e7"></i><em data-en="Light">白天</em></span>
+    <span data-v="dark"><i style="background:#1b1c1f;--s:#141517;--u:#34353a"></i><em data-en="Dark">夜间</em></span>
+    <span data-v="eye"><i style="background:#f7f1e3;--s:#ebe2cd;--u:#e0d3b6"></i><em data-en="Eye care">护眼</em></span>
+    <span data-v="system"><i style="background:linear-gradient(135deg,#fff 50%,#1b1c1f 50%);--s:transparent;--u:transparent"></i><em data-en="System">跟随系统</em></span></div></div>
+  <div class="aprow"><div class="lb" data-en="Font">字体</div><div class="seg" id="apFont"><span data-v="default" data-en="Default">默认</span><span data-v="hei" data-en="Sans">黑体</span><span data-v="song" data-en="Serif">宋体</span><span data-v="kai" data-en="Kai">楷体</span><span data-v="mono" data-en="Mono">等宽</span></div></div>
+  <div class="aprow"><div class="lb"><span data-en="Chat font size">聊天字号</span><b id="apFsV"></b></div><input type="range" id="apFs" min="12" max="20" step="0.5"></div>
+  <div class="aprow"><div class="lb" data-en="Line spacing">行距</div><div class="seg" id="apLh"><span data-v="compact" data-en="Compact">紧凑</span><span data-v="normal" data-en="Normal">标准</span><span data-v="loose" data-en="Relaxed">宽松</span></div></div>
+  <div class="aprow"><div class="lb" data-en="Content width">对话宽度</div><div class="seg" id="apWidth"><span data-v="normal" data-en="Normal">标准</span><span data-v="wide" data-en="Wide">较宽</span><span data-v="full" data-en="Full">铺满</span></div></div>
+  <div class="aprow"><div class="lb" data-en="UI zoom">界面缩放</div><div class="seg" id="apZoom"><span data-v="0.9">90%</span><span data-v="1">100%</span><span data-v="1.1">110%</span><span data-v="1.25">125%</span></div></div>
 </div>
 <div id="toast"></div>
 <script>
@@ -254,13 +257,13 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function t(ms){if(!ms)return'';const d=new Date(ms),n=new Date();
   const hm=d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
   if(d.toDateString()===n.toDateString())return hm;
-  const y=new Date(n);y.setDate(n.getDate()-1);if(d.toDateString()===y.toDateString())return '昨天 '+hm;
+  const y=new Date(n);y.setDate(n.getDate()-1);if(d.toDateString()===y.toDateString())return L('昨天 ','Yesterday ')+hm;
   return (d.getFullYear()===n.getFullYear()?'':d.getFullYear()+'/')+(d.getMonth()+1)+'/'+d.getDate()+' '+hm}
 const base=p=>p.replace(/[\\/]+$/,'').split(/[\\/]/).pop();
 const isClaudeTmp=w=>/\\Claude\\scratch-workspaces\\/i.test(w.path);
 const isWbTmp=w=>/[\\/]WorkBuddy[\\/](\d{4}-\d{2}-\d{2}-[\d-]+|spaces[\\/][\d_-]+)$/i.test(w.path);
 const isTmp=w=>isClaudeTmp(w)||isWbTmp(w);
-const tmpName=w=>isClaudeTmp(w)?'Claude 临时会话 '+base(w.path).replace(/^scratch-/,''):'WorkBuddy 任务 '+base(w.path);
+const tmpName=w=>isClaudeTmp(w)?L('Claude 临时会话 ','Claude scratch ')+base(w.path).replace(/^scratch-/,''):L('WorkBuddy 任务 ','WorkBuddy task ')+base(w.path);
 function view(v){document.body.dataset.view=v}
 function toast(m,ms=5000,err){const e=$('#toast');e.textContent=m;e.className=err?'err':'';e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',ms)}
 $('#toast').onclick=()=>$('#toast').style.display='none';
@@ -288,7 +291,7 @@ function md(src){
       out.push('<div class="tw"><table>'+body.map((r,k)=>'<tr>'+cells(r).map(c=>k===0&&hasHead?`<th>${inline(c)}</th>`:`<td>${inline(c)}</td>`).join('')+'</tr>').join('')+'</table></div>');
     }
     else if(/^\u0000\d+\u0000$/.test(line.trim())){flush();const [l,c]=blocks[+line.trim().slice(1,-1)];
-      out.push(`<div class="cb"><div class="ch"><span>${esc(l||'code')}</span><button data-copycode>复制</button></div><pre><code>${esc(c)}</code></pre></div>`)}
+      out.push(`<div class="cb"><div class="ch"><span>${esc(l||'code')}</span><button data-copycode>${L('复制','Copy')}</button></div><pre><code>${esc(c)}</code></pre></div>`)}
     else if(/^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)){flush();out.push('<hr>')}
     else if(m=line.match(/^(#{1,4})\s+(.*)/)){flush();out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`)}
     else if(m=line.match(/^\s*[-*]\s+(.*)/)){if(para.length){const l=list;list=null;flush();list=l}if(list!=='ul'){flush();out.push('<ul>');list='ul'}out.push(`<li>${inline(m[1])}</li>`)}
@@ -301,11 +304,11 @@ function md(src){
 }
 
 async function load(refresh){
-  if(!WS.length) $('#wsList').innerHTML='<div class="empty">正在读取记录…</div>';
-  const b=$('#refresh');b.disabled=true;b.classList.add('busy');b.querySelector('span').textContent='读取中…';
+  if(!WS.length) $('#wsList').innerHTML=`<div class="empty">${L('正在读取记录…','Reading history…')}</div>`;
+  const b=$('#refresh');b.disabled=true;b.classList.add('busy');b.querySelector('span').textContent=L('读取中…','Reading…');
   try{
     [WS,SYNC,DELETED]=await Promise.all([fetch('/api/workspaces'+(refresh?'?refresh=1':'')).then(r=>r.json()),fetch('/api/sync_history').then(r=>r.json()),fetch('/api/deleted').then(r=>r.json())]);
-  }finally{b.disabled=false;b.classList.remove('busy');b.querySelector('span').textContent='刷新'}
+  }finally{b.disabled=false;b.classList.remove('busy');b.querySelector('span').textContent=L('刷新','Refresh')}
   $('#wsNames').innerHTML=[...new Set(WS.filter(w=>!isTmp(w)).map(w=>base(w.path)))].map(n=>`<option value="${esc(n)}">`).join('');
   renderWs();
   if(curWs){const w=WS.find(x=>x.key===curWs.key);if(w){curWs=w;renderSs()}}
@@ -324,36 +327,37 @@ function renderWs(){
     &&(!fAgent||w.agents[fAgent]));
   const active=!!(fw||fAgent);
   $('#filters').classList.toggle('active',active);
-  $('#fCount').textContent=active?`筛选出 ${list.length} 个工作区`:`共 ${WS.length} 个工作区`;
+  $('#fCount').textContent=active?L(`筛选出 ${list.length} 个工作区`,`${list.length} of ${WS.length} workspaces`):L(`共 ${WS.length} 个工作区`,`${WS.length} workspaces`);
   const shared=list.filter(w=>!isTmp(w)&&Object.keys(w.agents).length>1);
   const single=list.filter(w=>!isTmp(w)&&Object.keys(w.agents).length<=1);
   const tmp=list.filter(isTmp);
   const open=tmpOpen||!!q||!!fw;
   let h='';
-  if(shared.length)h+=`<div class="sec">多个智能体共用 · ${shared.length}</div>`+shared.map(wsItem).join('');
-  if(single.length)h+=`<div class="sec">其他工作区 · ${single.length}</div>`+single.map(wsItem).join('');
-  if(tmp.length)h+=`<div class="sec toggle" id="tmpT">${open?'▾':'▸'} 临时会话（Claude 未选文件夹 / WorkBuddy 自动建的任务文件夹） · ${tmp.length}</div>`+(open?tmp.map(wsItem).join(''):'');
-  if(DELETED.length)h+=`<div class="sec toggle" id="delT">${delOpen?'▾':'▸'} 最近删除 · ${DELETED.length}</div>`+(delOpen?DELETED.map(d=>
-    `<div class="delitem"><span class="dot ${d.agent}"></span><span class="tt" title="${esc(d.cwd||'')}">${esc(d.title||'(无标题)')}<br><small>${esc(base(d.cwd||''))} · ${d.pending?'等待 Claude 退出后删除':'删除于 '+t(d.at)}</small></span><button class="ghost" data-restore="${esc(d.del_id)}">恢复</button></div>`).join(''):'');
-  $('#wsList').innerHTML=h||'<div class="empty">没有找到记录</div>';
+  if(shared.length)h+=`<div class="sec">${L('多个智能体共用','Shared by several agents')} · ${shared.length}</div>`+shared.map(wsItem).join('');
+  if(single.length)h+=`<div class="sec">${L('其他工作区','Other workspaces')} · ${single.length}</div>`+single.map(wsItem).join('');
+  if(tmp.length)h+=`<div class="sec toggle" id="tmpT">${open?'▾':'▸'} ${L('临时会话（Claude 未选文件夹 / WorkBuddy 自动建的任务文件夹）','Temporary (Claude without a folder / WorkBuddy auto task folders)')} · ${tmp.length}</div>`+(open?tmp.map(wsItem).join(''):'');
+  if(DELETED.length)h+=`<div class="sec toggle" id="delT">${delOpen?'▾':'▸'} ${L('最近删除','Recently deleted')} · ${DELETED.length}</div>`+(delOpen?DELETED.map(d=>
+    `<div class="delitem"><span class="dot ${d.agent}"></span><span class="tt" title="${esc(d.cwd||'')}">${esc(d.title||L('(无标题)','(untitled)'))}<br><small>${esc(base(d.cwd||''))} · ${d.pending?L('等待 Claude 退出后删除','Deletes after Claude quits'):L('删除于 ','Deleted ')+t(d.at)}</small></span><button class="ghost" data-restore="${esc(d.del_id)}">${L('恢复','Restore')}</button></div>`).join(''):'');
+  $('#wsList').innerHTML=h||`<div class="empty">${L('没有找到记录','No history found')}</div>`;
   const dt=$('#delT');if(dt)dt.onclick=()=>{delOpen=!delOpen;renderWs()};
   document.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>restoreDel(b.dataset.restore,b));
   document.querySelectorAll('.ws').forEach(e=>e.onclick=()=>pickWs(e.dataset.k));
   const tt=$('#tmpT');if(tt)tt.onclick=()=>{tmpOpen=!tmpOpen;renderWs()};
 }
+const emptyChat=()=>`<div class="empty">${L('选择一个会话查看聊天记录','Pick a session to read the chat')}</div>`;
 function pickWs(k){curWs=WS.find(w=>w.key===k);curS=null;renderWs();renderSs();view('ss');
-  $('#chat').innerHTML='<div class="empty">选择一个会话查看聊天记录</div>'}
+  $('#chat').innerHTML=emptyChat()}
 function renderSs(){
   const w=curWs,ss=w.sessions.filter(s=>show[s.agent]&&(!fAgent||s.agent===fAgent));
   const syncedIds=new Set(SYNC.filter(e=>!e.undone).map(e=>e.source.agent+'|'+e.source.id));
-  $('#ssList').innerHTML=`<div class="ss-head"><button class="back" id="backWs">← 工作区</button>
+  $('#ssList').innerHTML=`<div class="ss-head"><button class="back" id="backWs">← ${L('工作区','Workspaces')}</button>
     <div class="n">${esc(isTmp(w)?tmpName(w):base(w.path))}</div><div class="p">${esc(w.path)}</div>
     <div class="chips">${Object.keys(NAMES).filter(a=>w.agents[a]).map(a=>`<span class="chip ${a} ${show[a]&&(!fAgent||fAgent===a)?'on':'off'}" data-a="${a}">${NAMES[a]} ${w.agents[a]}</span>`).join('')}
-    <span class="sp"></span><button class="ghost" id="expAll" title="把这个工作区的全部会话导出成 Markdown 到 .ai-history/">导出全部</button></div></div>`+
+    <span class="sp"></span><button class="ghost" id="expAll" title="${L('把这个工作区的全部会话导出成 Markdown 到 .ai-history/','Export every session in this workspace as Markdown into .ai-history/')}">${L('导出全部','Export all')}</button></div></div>`+
     (ss.map(s=>`<div class="ss ${s.agent} ${curS&&curS.id===s.id&&curS.agent===s.agent?'on':''}" data-a="${s.agent}" data-i="${esc(s.id)}">
       <div class="r1"><span class="sd"></span><span class="t">${esc(s.title)}</span><span class="tm">${t(s.end)}</span></div>
-      <div class="r2"><b>${NAMES[s.agent]}</b> · ${s.count} 条${syncedIds.has(s.agent+'|'+s.id)?'<span class="synced-mark"> · 已同步</span>':''}</div>
-      ${s.preview&&!s.preview.startsWith(s.title.replace(/^\[[^\]]*\]\s*/,'').slice(0,20))?`<div class="pv">${esc(s.preview.replace(/\s+/g,' '))}</div>`:''}</div>`).join('')||'<div class="empty">没有会话</div>');
+      <div class="r2"><b>${NAMES[s.agent]}</b> · ${L(s.count+' 条',s.count+' msgs')}${syncedIds.has(s.agent+'|'+s.id)?`<span class="synced-mark"> · ${L('已同步','synced')}</span>`:''}</div>
+      ${s.preview&&!s.preview.startsWith(s.title.replace(/^\[[^\]]*\]\s*/,'').slice(0,20))?`<div class="pv">${esc(s.preview.replace(/\s+/g,' '))}</div>`:''}</div>`).join('')||`<div class="empty">${L('没有会话','No sessions')}</div>`);
   document.querySelectorAll('.chip').forEach(e=>e.onclick=()=>{if(fAgent){setAgent('');show={claude:0,codex:0,workbuddy:0};show[e.dataset.a]=1}else show[e.dataset.a]^=1;renderSs()});
   document.querySelectorAll('.ss').forEach(e=>e.onclick=()=>pickS(e.dataset.a,e.dataset.i));
   $('#expAll').onclick=exportAll;$('#backWs').onclick=()=>view('ws');
@@ -364,20 +368,20 @@ async function pickS(a,id){
 }
 function renderChat(){
   const s=curS,a=s.agent,others=Object.keys(NAMES).filter(x=>x!==a);
-  $('#chat').innerHTML=`<div class="chat-head"><button class="back" id="backSs">← 会话列表</button>
+  $('#chat').innerHTML=`<div class="chat-head"><button class="back" id="backSs">← ${L('会话列表','Sessions')}</button>
     <div class="headrow"><span class="agent ${a}">${NAMES[a]}</span><span class="sp"></span>
-    <button class="ghost danger" id="delBtn" title="删除这个会话，${NAMES[a]} 里也会同步删除">删除</button></div>
-    <div class="t">${esc(s.title||'(无标题)')}</div>
-    <div class="meta">${s.messages.length} 条消息 · ${t(s.messages[0]?.ts)} – ${t(s.messages.at(-1)?.ts)}</div>
-    <div class="syncbar"><span class="lbl">同步到同一工作区：</span>
+    <button class="ghost danger" id="delBtn" title="${L(`删除这个会话，${NAMES[a]} 里也会同步删除`,`Delete this session, also in ${NAMES[a]}`)}">${L('删除','Delete')}</button></div>
+    <div class="t">${esc(s.title||L('(无标题)','(untitled)'))}</div>
+    <div class="meta">${L(s.messages.length+' 条消息',s.messages.length+' messages')} · ${t(s.messages[0]?.ts)} – ${t(s.messages.at(-1)?.ts)}</div>
+    <div class="syncbar"><span class="lbl">${L('同步到同一工作区：','Sync to the same workspace in:')}</span>
       ${others.map(o=>`<button class="sbtn ${o}" data-to="${o}">→ ${NAMES[o]}</button>`).join('')}
-      <button class="ghost" id="copyHand" title="不写入对方应用，只导出 Markdown 并复制交接提示">复制交接提示</button></div>
+      <button class="ghost" id="copyHand" title="${L('不写入对方应用，只导出 Markdown 并复制交接提示','Export as Markdown and copy a handoff prompt, without writing to other apps')}">${L('复制交接提示','Copy handoff prompt')}</button></div>
     <div class="synced" id="synced"></div></div>
-    <div class="msgs">${s.messages.map((m,i)=>{const foot=`<div class="mfoot"><span>${t(m.ts)}</span><button data-copy="${i}">复制</button></div>`;
+    <div class="msgs">${s.messages.map((m,i)=>{const foot=`<div class="mfoot"><span>${t(m.ts)}</span><button data-copy="${i}">${L('复制','Copy')}</button></div>`;
       if(m.role==='user')return `<div class="msg user"><div class="body">${esc(m.text)}</div>${foot}</div>`;
       const lead=i===0||s.messages[i-1].role==='user';
       return `<div class="msg assistant ${a}">${lead?`<div class="who"><span class="dot">${NAMES[a][0]}</span>${NAMES[a]}</div>`:''}<div class="body">${md(m.text)}</div>${foot}</div>`}).join('')}</div>`;
-  const copy=(txt,btn)=>{navigator.clipboard.writeText(txt).then(()=>{const o=btn.textContent;btn.textContent='已复制';setTimeout(()=>btn.textContent=o,1200)})};
+  const copy=(txt,btn)=>{navigator.clipboard.writeText(txt).then(()=>{const o=btn.textContent;btn.textContent=L('已复制','Copied');setTimeout(()=>btn.textContent=o,1200)})};
   document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(s.messages[+b.dataset.copy].text,b));
   document.querySelectorAll('[data-copycode]').forEach(b=>b.onclick=()=>copy(b.closest('.cb').querySelector('code').textContent,b));
   document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>nativeSync(b.dataset.to,b));
@@ -386,67 +390,67 @@ function renderChat(){
 }
 function renderSynced(){
   const h=SYNC.filter(e=>e.source.agent===curS.agent&&e.source.id===curS.id&&!e.undone);
-  $('#synced').innerHTML=h.length?'已同步：'+h.map(e=>`<span><span class="dot ${e.target}">${NAMES[e.target]}</span> ${t(e.appended_at||e.at)}${e.appended_at?' 更新':''} <a href="#" data-undo="${esc(e.target_id)}">撤销</a></span>`).join(''):'';
+  $('#synced').innerHTML=h.length?L('已同步：','Synced: ')+h.map(e=>`<span><span class="dot ${e.target}">${NAMES[e.target]}</span> ${t(e.appended_at||e.at)}${e.appended_at?L(' 更新',' updated'):''} <a href="#" data-undo="${esc(e.target_id)}">${L('撤销','Undo')}</a></span>`).join(''):'';
   document.querySelectorAll('[data-undo]').forEach(x=>x.onclick=async ev=>{ev.preventDefault();
-    if(!confirm('撤销后，这个同步出去的会话会从对方应用里删除（包括在对方那边继续聊的内容）。确定？'))return;
+    if(!confirm(L('撤销后，这个同步出去的会话会从对方应用里删除（包括在对方那边继续聊的内容）。确定？','Undoing removes the synced session from the other app, including anything you added there. Continue?')))return;
     const r=await post('/api/undo',{target_id:x.dataset.undo});
-    if(r.error)return toast('撤销失败：'+r.error,8000,1);
-    toast(`已撤销。如果 ${NAMES[r.target]} 里还显示，刷新或重启一下即可`);await refreshSync();});
+    if(r.error)return toast(L('撤销失败：','Undo failed: ')+r.error,8000,1);
+    toast(L(`已撤销。如果 ${NAMES[r.target]} 里还显示，刷新或重启一下即可`,`Undone. If ${NAMES[r.target]} still shows it, refresh or restart it.`));await refreshSync();});
 }
 async function refreshSync(){SYNC=await (await fetch('/api/sync_history')).json();renderSs();renderSynced()}
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Hub':'1'},body:JSON.stringify(body)});return r.json()}
 async function copy(text){try{await navigator.clipboard.writeText(text);return true}catch(e){
   const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok}}
 async function nativeSync(to,btn,forceNew){
-  btn.disabled=true;const old=btn.textContent;btn.textContent='同步中…';
+  btn.disabled=true;const old=btn.textContent;btn.textContent=L('同步中…','Syncing…');
   const from=NAMES[curS.agent],T=NAMES[to];
-  const reload=to==='claude'?`\n\nClaude 桌面端需要重启（完全退出再打开）才会显示最新内容。`:`\n\n如果没看到，刷新或重启一下 ${T}。`;
+  const reload=to==='claude'?L(`\n\nClaude 桌面端需要重启（完全退出再打开）才会显示最新内容。`,`\n\nRestart the Claude desktop app (quit fully, then reopen) to see it.`):L(`\n\n如果没看到，刷新或重启一下 ${T}。`,`\n\nIf you don't see it, refresh or restart ${T}.`);
   try{const r=await post('/api/native_sync',{agent:curS.agent,id:curS.id,target:to,force_new:!!forceNew});
-    if(r.error)return toast('同步失败：'+r.error,15000,1);
-    if(r.status==='up_to_date')return toast(`${T} 里的副本已是最新，没有新消息需要同步。`);
+    if(r.error)return toast(L('同步失败：','Sync failed: ')+r.error,15000,1);
+    if(r.status==='up_to_date')return toast(L(`${T} 里的副本已是最新，没有新消息需要同步。`,`The copy in ${T} is already up to date.`));
     if(r.status==='forked'){
-      const why=r.reason==='legacy'?`这段对话之前同步到 ${T} 时，还没有记录同步到第几条，无法确定从哪里开始追加。`
-        :`你已经在 ${T} 的副本里接着聊了 ${r.extra} 条，两边的对话分叉了，再把这边的新消息追加过去会让上下文混乱。`;
-      if(confirm(why+`\n\n要在 ${T} 里新建一个包含完整最新对话的副本吗？\n（原来那个副本保留不动）`)){
+      const why=r.reason==='legacy'?L(`这段对话之前同步到 ${T} 时，还没有记录同步到第几条，无法确定从哪里开始追加。`,`This conversation was synced to ${T} before progress tracking existed, so it's unclear where to append from.`)
+        :L(`你已经在 ${T} 的副本里接着聊了 ${r.extra} 条，两边的对话分叉了，再把这边的新消息追加过去会让上下文混乱。`,`You already continued the copy in ${T} (${r.extra} more messages). The two conversations have diverged, so appending here would mix up the context.`);
+      if(confirm(why+L(`\n\n要在 ${T} 里新建一个包含完整最新对话的副本吗？\n（原来那个副本保留不动）`,`\n\nCreate a new copy in ${T} with the full, latest conversation?\n(The existing copy is left untouched.)`))){
         btn.disabled=false;btn.textContent=old;return nativeSync(to,btn,true)}
       return;
     }
-    if(r.status==='appended')toast(`已把 ${r.appended} 条新消息追加到 ${T} 里原来那个会话「[来自${from}] …」。`+reload,10000);
-    else toast(`已同步到 ${T}\n在 ${T} 里打开工作区「${base(r.cwd)}」，找标题为「[来自${from}] …」的会话，点开即可继续对话。`+reload,12000);
+    if(r.status==='appended')toast(L(`已把 ${r.appended} 条新消息追加到 ${T} 里原来那个会话「[来自${from}] …」。`,`Appended ${r.appended} new messages to the existing session in ${T}.`)+reload,10000);
+    else toast(L(`已同步到 ${T}\n在 ${T} 里打开工作区「${base(r.cwd)}」，找标题为「[来自${from}] …」的会话，点开即可继续对话。`,`Synced to ${T}.\nOpen the "${base(r.cwd)}" workspace in ${T} and look for the session titled "[from ${from}] …" to continue.`)+reload,12000);
     await refreshSync();
   }finally{btn.disabled=false;btn.textContent=old}
 }
 async function deleteSession(){
   const s=curS,A=NAMES[s.agent];
-  const how={claude:'Claude 里的这个会话会被删除。如果 Claude 正在运行，会等你退出 Claude 后自动删除，下次打开时就没了',
-    workbuddy:'WorkBuddy 里的这个会话会被删除（和在 WorkBuddy 里手动删除一样）',
-    codex:'Codex 里的这个会话会被永久删除（调用 Codex 自己的删除功能，删除前会先备份）'}[s.agent];
-  if(!confirm(`删除「${s.title||'无标题'}」？\n\n${how}。\n\n删除后可以在左侧「最近删除」里恢复。`))return;
+  const how={claude:L('Claude 里的这个会话会被删除。如果 Claude 正在运行，会等你退出 Claude 后自动删除，下次打开时就没了','The session is deleted in Claude. If Claude is running, it is deleted after you quit Claude'),
+    workbuddy:L('WorkBuddy 里的这个会话会被删除（和在 WorkBuddy 里手动删除一样）','The session is deleted in WorkBuddy, the same as deleting it there'),
+    codex:L('Codex 里的这个会话会被永久删除（调用 Codex 自己的删除功能，删除前会先备份）',"The session is permanently deleted in Codex using Codex's own delete (backed up first)")}[s.agent];
+  if(!confirm(L(`删除「${s.title||'无标题'}」？\n\n${how}。\n\n删除后可以在左侧「最近删除」里恢复。`,`Delete "${s.title||'untitled'}"?\n\n${how}.\n\nYou can restore it from "Recently deleted" on the left.`)))return;
   const copies=await post('/api/copies',{agent:s.agent,id:s.id});
   let withCopies=false;
-  if(copies.length) withCopies=confirm(`这段对话还同步到了：${copies.map(c=>NAMES[c.agent]).join('、')}（共 ${copies.length} 个副本）。\n\n点「确定」把这些副本也一起删除；点「取消」只删除当前这个，副本保留。`);
+  if(copies.length) withCopies=confirm(L(`这段对话还同步到了：${copies.map(c=>NAMES[c.agent]).join('、')}（共 ${copies.length} 个副本）。\n\n点「确定」把这些副本也一起删除；点「取消」只删除当前这个，副本保留。`,`This conversation was also synced to: ${copies.map(c=>NAMES[c.agent]).join(', ')} (${copies.length} copies).\n\nOK deletes the copies too; Cancel deletes only this one.`));
   const r=await post('/api/delete',{agent:s.agent,id:s.id,copies:withCopies});
-  if(r.error)return toast('删除失败：'+r.error,10000,1);
-  toast(`已删除 ${r.deleted.length} 个会话：${r.deleted.map(d=>NAMES[d.agent]).join('、')}。\n可在左侧「最近删除」里恢复。`+(r.deleted.some(d=>d.pending)?'\n\nClaude 正在运行：退出 Claude（包括右下角托盘图标）后会自动删除，再次打开时就不在列表里了。请保持本页面的程序开着。':''),12000);
-  curS=null;$('#chat').innerHTML='<div class="empty">选择一个会话查看聊天记录</div>';view('ss');
+  if(r.error)return toast(L('删除失败：','Delete failed: ')+r.error,10000,1);
+  toast(L(`已删除 ${r.deleted.length} 个会话：${r.deleted.map(d=>NAMES[d.agent]).join('、')}。\n可在左侧「最近删除」里恢复。`,`Deleted ${r.deleted.length} session(s): ${r.deleted.map(d=>NAMES[d.agent]).join(', ')}.\nRestore from "Recently deleted" on the left.`)+(r.deleted.some(d=>d.pending)?L('\n\nClaude 正在运行：退出 Claude（包括右下角托盘图标）后会自动删除，再次打开时就不在列表里了。请保持本页面的程序开着。','\n\nClaude is running: the session is deleted after you quit Claude (including its tray icon). Keep Agent Chat Hub running until then.'):''),12000);
+  curS=null;$('#chat').innerHTML=emptyChat();view('ss');
   await load(false);
 }
 async function restoreDel(id,btn){
   btn.disabled=true;
   const r=await post('/api/restore',{del_id:id});
-  if(r.error){btn.disabled=false;return toast('恢复失败：'+r.error,10000,1)}
-  toast(`已恢复到 ${NAMES[r.agent]}。`+(r.agent==='claude'?'Claude 桌面端重启后显示。':`如果 ${NAMES[r.agent]} 里没看到，刷新一下即可。`));
+  if(r.error){btn.disabled=false;return toast(L('恢复失败：','Restore failed: ')+r.error,10000,1)}
+  toast(L(`已恢复到 ${NAMES[r.agent]}。`,`Restored to ${NAMES[r.agent]}. `)+(r.agent==='claude'?L('Claude 桌面端重启后显示。','It appears after restarting the Claude desktop app.'):L(`如果 ${NAMES[r.agent]} 里没看到，刷新一下即可。`,`If ${NAMES[r.agent]} doesn't show it, refresh it.`)));
   await load(false);
 }
 async function handoff(to){
   const r=await post('/api/handoff',{agent:curS.agent,id:curS.id,target:to});
-  if(r.error)return toast('失败：'+r.error,8000,1);
+  if(r.error)return toast(L('失败：','Failed: ')+r.error,8000,1);
   const ok=await copy(r.prompt);
-  toast(`已导出到工作区：${r.rel}\n${ok?'交接提示已复制到剪贴板，到目标智能体里粘贴发送即可。':'复制失败，请手动复制：\n\n'+r.prompt}`,ok?8000:20000);
+  toast(L(`已导出到工作区：${r.rel}\n`,`Exported to the workspace: ${r.rel}\n`)+(ok?L('交接提示已复制到剪贴板，到目标智能体里粘贴发送即可。','Handoff prompt copied. Paste it into the target agent.'):L('复制失败，请手动复制：\n\n','Copy failed. Copy it manually:\n\n')+r.prompt),ok?8000:20000);
 }
 async function exportAll(){
   const r=await post('/api/export_all',{workspace:curWs.key});
-  toast(r.error?'失败：'+r.error:`已导出 ${r.count} 个会话到\n${r.folder}`,8000,!!r.error);
+  toast(r.error?L('失败：','Failed: ')+r.error:L(`已导出 ${r.count} 个会话到\n${r.folder}`,`Exported ${r.count} sessions to\n${r.folder}`),8000,!!r.error);
 }
 function setAgent(v){fAgent=v;document.querySelectorAll('#fAgent span').forEach(x=>x.classList.toggle('on',(x.dataset.a||'')===v));renderWs();if(curWs)renderSs()}
 document.querySelectorAll('#fAgent span').forEach(x=>x.onclick=()=>setAgent(fAgent===(x.dataset.a||'')?'':(x.dataset.a||'')));
@@ -458,13 +462,22 @@ $('#fClear').onclick=()=>{$('#fWs').value='';show={claude:1,codex:1,workbuddy:1}
 let apTimer=null;
 function saveSet(){clearTimeout(apTimer);apTimer=setTimeout(()=>fetch('/api/settings',{method:'POST',headers:{'X-Hub':'1','Content-Type':'application/json'},body:JSON.stringify(SET)}).catch(()=>{}),300)}
 function syncAp(){
-  for(const [id,k] of [['apTheme','theme'],['apFont','font'],['apLh','lh'],['apWidth','width'],['apZoom','zoom']])
+  for(const [id,k] of [['apLang','lang'],['apTheme','theme'],['apFont','font'],['apLh','lh'],['apWidth','width'],['apZoom','zoom']])
     document.querySelectorAll('#'+id+' [data-v]').forEach(e=>e.classList.toggle('on',String(SET[k])===e.dataset.v));
   $('#apFs').value=SET.fs;$('#apFsV').textContent=SET.fs+' px'}
-for(const [id,k] of [['apTheme','theme'],['apFont','font'],['apLh','lh'],['apWidth','width'],['apZoom','zoom']])
-  document.querySelectorAll('#'+id+' [data-v]').forEach(e=>e.onclick=()=>{SET[k]=k==='zoom'?+e.dataset.v:e.dataset.v;applySet();syncAp();saveSet()});
+for(const [id,k] of [['apLang','lang'],['apTheme','theme'],['apFont','font'],['apLh','lh'],['apWidth','width'],['apZoom','zoom']])
+  document.querySelectorAll('#'+id+' [data-v]').forEach(e=>e.onclick=()=>{SET[k]=k==='zoom'?+e.dataset.v:e.dataset.v;applySet();syncAp();saveSet();if(k==='lang')relang()});
 $('#apFs').oninput=e=>{SET.fs=+e.target.value;applySet();syncAp();saveSet()};
-$('#apReset').onclick=()=>{SET=Object.assign({},DEF_SET);applySet();syncAp();saveSet()};
+$('#apReset').onclick=()=>{SET=Object.assign({},DEF_SET,{lang:SET.lang});applySet();syncAp();saveSet()};
+/* ---- language ---- */
+function applyLang(){const en=SET.lang==='en';
+  document.querySelectorAll('[data-en]').forEach(e=>{if(e.dataset.zh===undefined)e.dataset.zh=e.textContent;e.textContent=en?e.dataset.en:e.dataset.zh});
+  document.querySelectorAll('[data-en-ph]').forEach(e=>{if(e.dataset.zhPh===undefined)e.dataset.zhPh=e.placeholder;e.placeholder=en?e.dataset.enPh:e.dataset.zhPh});
+  document.querySelectorAll('[data-en-title]').forEach(e=>{if(e.dataset.zhTitle===undefined)e.dataset.zhTitle=e.title;e.title=en?e.dataset.enTitle:e.dataset.zhTitle});
+  $('#langLbl').textContent=en?'中文':'EN';$('#refresh span').textContent=L('刷新','Refresh')}
+function relang(){applyLang();if(WS.length)renderWs();if(curWs)renderSs();if(curS)renderChat()}
+$('#langBtn').onclick=()=>{SET.lang=SET.lang==='en'?'zh':'en';applySet();syncAp();saveSet();relang()};
+applyLang();
 $('#apBtn').onclick=e=>{e.stopPropagation();syncAp();$('#apPanel').classList.toggle('open')};
 document.addEventListener('click',e=>{if(!e.target.closest('#apPanel'))$('#apPanel').classList.remove('open')});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#apPanel').classList.remove('open')});
