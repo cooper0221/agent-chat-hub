@@ -1,0 +1,7 @@
+# Core (web version: python agent_chat_hub.py)
+zstandard>=0.22        # read Codex's compressed .jsonl.zst sessions
+
+# Desktop app (python app.py)
+pywebview>=5.0         # window, uses the system WebView2 (Edge) on Windows
+pystray>=0.19          # tray icon
+Pillow>=10.0           # tray icon image

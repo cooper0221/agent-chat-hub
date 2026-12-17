@@ -1,0 +1,21 @@
+# Build output
+build_out/
+build/
+dist/
+AgentChatHub/
+*.spec
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Local Claude Code settings
+.claude/settings.local.json
