@@ -1,11 +1,13 @@
 # Build the Windows desktop app with PyInstaller.
-# Output: dist\AgentChatHub\AgentChatHub.exe
+# Output: dist\AgentChatHub\AgentChatHub.exe          (folder build, starts fastest)
+#         dist\AgentChatHub.exe                       (with -OneFile: a single portable exe)
 #
 # Usage (PowerShell, from the repo folder):
 #   .\build.ps1
+#   .\build.ps1 -OneFile         # single-file exe (unpacks to a temp folder on each start)
 #   .\build.ps1 -InstallDeps     # also pip-install requirements + PyInstaller first
 
-param([switch]$InstallDeps)
+param([switch]$InstallDeps, [switch]$OneFile)
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
@@ -21,7 +23,8 @@ if (-not (Test-Path "$root\icon.ico")) {
 }
 
 # Absolute paths: PyInstaller resolves --add-data relative to --specpath.
-python -m PyInstaller --noconfirm --clean --windowed `
+$mode = if ($OneFile) { "--onefile" } else { "--onedir" }
+python -m PyInstaller --noconfirm --clean --windowed $mode `
     --name AgentChatHub `
     --icon "$root\icon.ico" `
     --add-data "$root\hub_page.html;." `
@@ -34,4 +37,5 @@ python -m PyInstaller --noconfirm --clean --windowed `
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 
 Write-Host ""
-Write-Host "Done: $root\dist\AgentChatHub\AgentChatHub.exe"
+if ($OneFile) { Write-Host "Done: $root\dist\AgentChatHub.exe" }
+else { Write-Host "Done: $root\dist\AgentChatHub\AgentChatHub.exe" }
