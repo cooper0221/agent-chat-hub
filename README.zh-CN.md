@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-**把 Claude Code、Codex、WorkBuddy 的聊天记录放到一个地方看，还能互相同步。**
+**把 Claude Code、Codex、WorkBuddy、Antigravity 的聊天记录放到一个地方看，还能互相同步。**
 
 同一个项目文件夹在几个编程智能体里都打开过，但每个智能体的聊天记录是分开的，谁也不知道别人做了什么。
 Agent Chat Hub 读取这三个智能体在本机的聊天记录，按工作区（项目文件夹）汇总显示；
@@ -36,6 +36,7 @@ Agent Chat Hub 读取这三个智能体在本机的聊天记录，按工作区�
 | Claude Code（Claude 桌面端 Code 标签页） | `~/.claude/projects/*/*.jsonl` | 对话文件 + `%APPDATA%\Claude\claude-code-sessions\<账号>\<组织>\` 里的会话信息 |
 | Codex（桌面端 / CLI / IDE 插件） | `~/.codex/sessions/**/rollout-*.jsonl[.zst]`、`~/.codex/archived_sessions/` | rollout 文件 + `state_5.sqlite` 会话行 + `session_index.jsonl` |
 | WorkBuddy | `~/.workbuddy/projects/*/*.jsonl` | 会话文件 + `workbuddy.db` 的会话 / 空间行 |
+| Antigravity | `~/.gemini/antigravity/conversation_summaries.db`（它的搜索索引；`.pb` 对话文件是加密的） | 只读，不能作为同步目标 |
 
 说明：
 
@@ -44,6 +45,7 @@ Agent Chat Hub 读取这三个智能体在本机的聊天记录，按工作区�
 - **Codex**：永久删除通过 Codex 自己的 `codex app-server`（`thread/delete`）完成，需要 `codex` 命令在 PATH 里。
   Codex 内部的子代理会话（如 guardian）不显示。
 - **WorkBuddy**：删除使用 WorkBuddy 自己的软删除（`deleted_at`）。
+- **Antigravity**：只读。「隐藏」只在聊天中心里隐藏，不改动 Antigravity。
 
 ## 安全措施
 
@@ -100,7 +102,7 @@ python app.py
 
 ## 声明
 
-与 Anthropic、OpenAI、腾讯无关联，也未获其认可。Claude、Codex、WorkBuddy 是其各自所有者的商标。
+与 Anthropic、OpenAI、腾讯、Google 无关联，也未获其认可。Claude、Codex、WorkBuddy、Antigravity 是其各自所有者的商标。
 
 ## 许可证
 

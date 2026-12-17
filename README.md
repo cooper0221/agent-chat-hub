@@ -2,7 +2,7 @@
 
 [中文说明](README.zh-CN.md)
 
-**One place for all your coding-agent chats: Claude Code, Codex and WorkBuddy.**
+**One place for all your coding-agent chats: Claude Code, Codex, WorkBuddy and Antigravity.**
 
 If you open the same project folder in several coding agents, each one keeps its own chat
 history and none of them knows what the others did. Agent Chat Hub reads the local history
@@ -46,6 +46,7 @@ Everything runs locally. Nothing is uploaded anywhere.
 | Claude Code (Claude desktop app, Code tab) | `~/.claude/projects/*/*.jsonl` | transcript + desktop session metadata in `%APPDATA%\Claude\claude-code-sessions\<account>\<org>\` |
 | Codex (desktop / CLI / IDE) | `~/.codex/sessions/**/rollout-*.jsonl[.zst]`, `~/.codex/archived_sessions/` | rollout file + `state_5.sqlite` thread row + `session_index.jsonl` |
 | WorkBuddy | `~/.workbuddy/projects/*/*.jsonl` | session file + `workbuddy.db` session/space rows |
+| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (its search index; the `.pb` files are encrypted) | read-only — not a sync target |
 
 Notes:
 
@@ -56,6 +57,7 @@ Notes:
   `codex` command must be on your PATH. Sessions spawned internally by Codex (e.g. guardian
   sub-agents) are hidden.
 - **WorkBuddy:** delete is WorkBuddy's own soft delete (`deleted_at`).
+- **Antigravity:** read-only. "Hide" only hides the chat in Agent Chat Hub; Antigravity itself is not changed.
 
 ## Safety
 
@@ -121,7 +123,7 @@ User data (settings, logs, backups, trash) lives in `~/.agent-chat-hub/`.
 
 ## Disclaimer
 
-Not affiliated with or endorsed by Anthropic, OpenAI or Tencent. Claude, Codex and WorkBuddy are
+Not affiliated with or endorsed by Anthropic, OpenAI, Tencent or Google. Claude, Codex, WorkBuddy and Antigravity are
 trademarks of their respective owners.
 
 ## License

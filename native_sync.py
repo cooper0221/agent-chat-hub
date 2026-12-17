@@ -32,8 +32,9 @@ WB_DB = os.path.join(WB_HOME, "workbuddy.db")
 CLAUDE_PROJECTS = os.path.join(HOME, ".claude", "projects")
 CLAUDE_APP_SESSIONS = os.path.join(HOME, "AppData", "Roaming", "Claude", "claude-code-sessions")
 
-AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "workbuddy": "WorkBuddy"}
-PROCESS_NAMES = {"codex": ["codex.exe"], "workbuddy": ["workbuddy-app.exe"], "claude": ["claude.exe"]}
+AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "workbuddy": "WorkBuddy", "antigravity": "Antigravity"}
+PROCESS_NAMES = {"codex": ["codex.exe"], "workbuddy": ["workbuddy-app.exe"], "claude": ["claude.exe"],
+                 "antigravity": ["Antigravity.exe"]}
 
 
 # ---------------------------------------------------------------- language
@@ -679,6 +680,8 @@ def sync(session, target):
         raise ValueError(tr("不能同步给自己", "Cannot sync a session to its own agent"))
     if not session.get("messages"):
         raise ValueError(tr("这个会话没有内容", "This session has no messages"))
+    if not session.get("cwd"):
+        raise ValueError(tr("这个会话没有选择工作区，无法同步到其他 agent", "This session has no workspace, so it can't be synced"))
     cwd = canonical_cwd(session["cwd"])
     if not os.path.isdir(cwd):
         raise FileNotFoundError(tr(f"工作区文件夹不存在：{cwd}", f"Workspace folder not found: {cwd}"))

@@ -24,7 +24,7 @@ applySet();
 :root{
   --bg:#f5f6f8;--panel:#fff;--panel2:#fafbfc;--line:#e6e8eb;--text:#1f2328;--sub:#6e7681;--faint:#9aa1a9;
   --hover:#f3f4f6;--sel:#e9effd;--selbar:#3b6cf6;--bubble:#1f2328;--bubbletext:#fff;--card:#fff;--code:#f2f3f5;
-  --claude:#d97757;--codex:#10a37f;--workbuddy:#3b6cf6;--shadow:0 8px 30px rgba(0,0,0,.12);
+  --claude:#d97757;--codex:#10a37f;--workbuddy:#3b6cf6;--antigravity:#8e5cf7;--shadow:0 8px 30px rgba(0,0,0,.12);
   --font:-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;--fs:14.5px;--lh:1.75;--cw:820px;
   --chatbg:#fff;--side:#f8f8f7;--rowhover:rgba(0,0,0,.04);--rowsel:rgba(0,0,0,.075);--ububble:#f1f1f3;--ubtext:#1f2328;--thbg:#f6f7f8;--codebg:#f6f7f8;--codehead:#eceef1;
 }
@@ -107,7 +107,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
 .filters .clear{font-size:12px;padding:2px 8px;color:var(--sub);display:none;border:0;background:none}
 .filters .clear:hover{color:var(--text);background:var(--rowhover)}
 .filters.active .clear{display:inline-block}
-.agentseg{display:flex;gap:2px;flex-wrap:nowrap;background:var(--rowhover);border-radius:9px;padding:2px}
+.agentseg{display:flex;gap:2px;flex-wrap:wrap;background:var(--rowhover);border-radius:9px;padding:2px}
 .agentseg span{flex:1 1 auto;justify-content:center;font-size:11.5px;font-weight:500;padding:3px 5px;gap:4px;border-radius:7px;cursor:pointer;user-select:none;color:var(--sub);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .agentseg span:hover{color:var(--text)}
 .agentseg span[data-a]::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--c)}
@@ -127,7 +127,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
 .ws .d{display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap}
 .dot{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--sub)}
 .dot::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--c)}
-.claude{--c:var(--claude)}.codex{--c:var(--codex)}.workbuddy{--c:var(--workbuddy)}
+.claude{--c:var(--claude)}.codex{--c:var(--codex)}.workbuddy{--c:var(--workbuddy)}.antigravity{--c:var(--antigravity)}
 .ss .sd{width:7px;height:7px;border-radius:50%;background:var(--c);flex-shrink:0}
 .ss .r2{font-size:11.5px;color:var(--faint);margin:2px 0 0 15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ss .r2 b{font-weight:500;color:var(--sub)}
@@ -213,7 +213,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
 }
 </style></head><body data-view="ws">
 <header>
-  <div class="brand"><div class="logo"><i style="background:var(--claude)"></i><i style="background:var(--codex)"></i><i style="background:var(--workbuddy)"></i></div>
+  <div class="brand"><div class="logo"><i style="background:var(--claude)"></i><i style="background:var(--codex)"></i><i style="background:var(--workbuddy)"></i><i style="background:var(--antigravity)"></i></div>
   <h1>Agent Chat Hub</h1></div>
   <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
   <input type="search" id="q" placeholder="搜索工作区或会话标题" data-en-ph="Search workspaces or session titles"><kbd>Ctrl K</kbd></div>
@@ -225,7 +225,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
       <label><span data-en="Filter by workspace">按工作区筛选</span>
         <input id="fWs" list="wsNames" placeholder="输入或选择文件夹名" data-en-ph="Type or pick a folder name" autocomplete="off"><datalist id="wsNames"></datalist></label>
       <label><span data-en="Filter by agent">按智能体筛选</span>
-        <div class="agentseg" id="fAgent"><span data-v="" class="on" data-en="All">全部</span><span data-a="claude" class="claude">Claude</span><span data-a="codex" class="codex">Codex</span><span data-a="workbuddy" class="workbuddy">WorkBuddy</span></div></label>
+        <div class="agentseg" id="fAgent"><span data-v="" class="on" data-en="All">全部</span><span data-a="claude" class="claude">Claude</span><span data-a="codex" class="codex">Codex</span><span data-a="workbuddy" class="workbuddy">WorkBuddy</span><span data-a="antigravity" class="antigravity">Antigravity</span></div></label>
       <div class="row"><span id="fCount" style="font-size:12px;color:var(--faint)"></span><span style="flex:1"></span><button class="clear" id="fClear" data-en="Clear">清除筛选</button></div>
     </div>
     <div id="wsList"></div>
@@ -249,9 +249,10 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
 </div>
 <div id="toast"></div>
 <script>
-const NAMES={claude:'Claude',codex:'Codex',workbuddy:'WorkBuddy'};
+const NAMES={claude:'Claude',codex:'Codex',workbuddy:'WorkBuddy',antigravity:'Antigravity'};
+const TARGETS=['claude','codex','workbuddy'];  // Antigravity 的记录是加密的，只能读，不能写入
 let fAgent='',DELETED=[],delOpen=false;
-let WS=[],curWs=null,curS=null,show={claude:1,codex:1,workbuddy:1},SYNC=[],tmpOpen=false;
+let WS=[],curWs=null,curS=null,show={claude:1,codex:1,workbuddy:1,antigravity:1},SYNC=[],tmpOpen=false;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function t(ms){if(!ms)return'';const d=new Date(ms),n=new Date();
@@ -317,7 +318,7 @@ function wsAgents(w){return Object.entries(w.agents).filter(([a])=>!fAgent||a===
 function wsItem(w){
   return `<div class="ws ${curWs&&curWs.key===w.key?'on':''}" data-k="${esc(w.key)}" title="${esc(w.path)}">
    <div class="r1"><span class="n">${esc(isTmp(w)?tmpName(w):base(w.path))}</span><span class="tm">${t(w.last)}</span></div>
-   ${isTmp(w)?'':`<div class="p"><bdi>${esc(w.path)}</bdi></div>`}
+   ${isTmp(w)||w.nocwd?'':`<div class="p"><bdi>${esc(w.path)}</bdi></div>`}
    <div class="d">${wsAgents(w).map(([a,n])=>`<span class="dot ${a}">${NAMES[a]} ${n}</span>`).join('')}</div></div>`;
 }
 function renderWs(){
@@ -358,7 +359,7 @@ function renderSs(){
       <div class="r1"><span class="sd"></span><span class="t">${esc(s.title)}</span><span class="tm">${t(s.end)}</span></div>
       <div class="r2"><b>${NAMES[s.agent]}</b> · ${L(s.count+' 条',s.count+' msgs')}${syncedIds.has(s.agent+'|'+s.id)?`<span class="synced-mark"> · ${L('已同步','synced')}</span>`:''}</div>
       ${s.preview&&!s.preview.startsWith(s.title.replace(/^\[[^\]]*\]\s*/,'').slice(0,20))?`<div class="pv">${esc(s.preview.replace(/\s+/g,' '))}</div>`:''}</div>`).join('')||`<div class="empty">${L('没有会话','No sessions')}</div>`);
-  document.querySelectorAll('.chip').forEach(e=>e.onclick=()=>{if(fAgent){setAgent('');show={claude:0,codex:0,workbuddy:0};show[e.dataset.a]=1}else show[e.dataset.a]^=1;renderSs()});
+  document.querySelectorAll('.chip').forEach(e=>e.onclick=()=>{if(fAgent){setAgent('');show={claude:0,codex:0,workbuddy:0,antigravity:0};show[e.dataset.a]=1}else show[e.dataset.a]^=1;renderSs()});
   document.querySelectorAll('.ss').forEach(e=>e.onclick=()=>pickS(e.dataset.a,e.dataset.i));
   $('#expAll').onclick=exportAll;$('#backWs').onclick=()=>view('ws');
 }
@@ -367,10 +368,10 @@ async function pickS(a,id){
   renderSs();renderChat();view('chat');
 }
 function renderChat(){
-  const s=curS,a=s.agent,others=Object.keys(NAMES).filter(x=>x!==a);
+  const s=curS,a=s.agent,others=TARGETS.filter(x=>x!==a);
   $('#chat').innerHTML=`<div class="chat-head"><button class="back" id="backSs">← ${L('会话列表','Sessions')}</button>
     <div class="headrow"><span class="agent ${a}">${NAMES[a]}</span><span class="sp"></span>
-    <button class="ghost danger" id="delBtn" title="${L(`删除这个会话，${NAMES[a]} 里也会同步删除`,`Delete this session, also in ${NAMES[a]}`)}">${L('删除','Delete')}</button></div>
+    <button class="ghost danger" id="delBtn" title="${a==='antigravity'?L('只在聊天中心里隐藏（Antigravity 的记录是加密的，无法从这里删除）',"Hide in Agent Chat Hub only (Antigravity's records are encrypted and can't be deleted from here)"):L(`删除这个会话，${NAMES[a]} 里也会同步删除`,`Delete this session, also in ${NAMES[a]}`)}">${a==='antigravity'?L('隐藏','Hide'):L('删除','Delete')}</button></div>
     <div class="t">${esc(s.title||L('(无标题)','(untitled)'))}</div>
     <div class="meta">${L(s.messages.length+' 条消息',s.messages.length+' messages')} · ${t(s.messages[0]?.ts)} – ${t(s.messages.at(-1)?.ts)}</div>
     <div class="syncbar"><span class="lbl">${L('同步到同一工作区：','Sync to the same workspace in:')}</span>
@@ -424,6 +425,7 @@ async function deleteSession(){
   const s=curS,A=NAMES[s.agent];
   const how={claude:L('Claude 里的这个会话会被删除。如果 Claude 正在运行，会等你退出 Claude 后自动删除，下次打开时就没了','The session is deleted in Claude. If Claude is running, it is deleted after you quit Claude'),
     workbuddy:L('WorkBuddy 里的这个会话会被删除（和在 WorkBuddy 里手动删除一样）','The session is deleted in WorkBuddy, the same as deleting it there'),
+    antigravity:L('只在聊天中心里隐藏，Antigravity 里的会话不受影响（它的记录是加密的，无法从这里删除）',"It is only hidden in Agent Chat Hub; Antigravity itself is not changed (its records are encrypted and can't be deleted from here)"),
     codex:L('Codex 里的这个会话会被永久删除（调用 Codex 自己的删除功能，删除前会先备份）',"The session is permanently deleted in Codex using Codex's own delete (backed up first)")}[s.agent];
   if(!confirm(L(`删除「${s.title||'无标题'}」？\n\n${how}。\n\n删除后可以在左侧「最近删除」里恢复。`,`Delete "${s.title||'untitled'}"?\n\n${how}.\n\nYou can restore it from "Recently deleted" on the left.`)))return;
   const copies=await post('/api/copies',{agent:s.agent,id:s.id});
@@ -456,7 +458,7 @@ function setAgent(v){fAgent=v;document.querySelectorAll('#fAgent span').forEach(
 document.querySelectorAll('#fAgent span').forEach(x=>x.onclick=()=>setAgent(fAgent===(x.dataset.a||'')?'':(x.dataset.a||'')));
 $('#fWs').oninput=()=>{renderWs();const fw=$('#fWs').value.trim().toLowerCase();
   const exact=WS.filter(w=>!isTmp(w)&&base(w.path).toLowerCase()===fw);if(exact.length===1&&exact[0]!==curWs)pickWs(exact[0].key)};
-$('#fClear').onclick=()=>{$('#fWs').value='';show={claude:1,codex:1,workbuddy:1};setAgent('')};
+$('#fClear').onclick=()=>{$('#fWs').value='';show={claude:1,codex:1,workbuddy:1,antigravity:1};setAgent('')};
 
 /* ---- appearance ---- */
 let apTimer=null;

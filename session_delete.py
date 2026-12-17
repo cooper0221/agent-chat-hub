@@ -191,7 +191,12 @@ def _delete_codex(sid, path, trash_dir):
     return {"codex_backup": {"file": backup_file, "path": path, "row": row, "name": name}}
 
 
-DELETERS = {"claude": _delete_claude, "workbuddy": _delete_workbuddy, "codex": _delete_codex}
+def _delete_hub_only(sid, path, trash_dir):
+    """Antigravity 的对话文件是加密的，没法在它那边删：只在聊天中心里隐藏，恢复即重新显示。"""
+    return {"hub_only": True}
+
+
+DELETERS = {"claude": _delete_claude, "workbuddy": _delete_workbuddy, "codex": _delete_codex, "antigravity": _delete_hub_only}
 
 
 # ---------------------------------------------------------------- public

@@ -25,7 +25,7 @@ import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import native_sync
 import session_delete
@@ -38,7 +38,8 @@ CODEX_INDEX = os.path.join(HOME, ".codex", "session_index.jsonl")
 WB_DIR = os.path.join(HOME, ".workbuddy", "projects")
 WB_DB = os.path.join(HOME, ".workbuddy", "workbuddy.db")
 
-AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "workbuddy": "WorkBuddy"}
+NO_WS_KEY = "__no_workspace__"
+AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "workbuddy": "WorkBuddy", "antigravity": "Antigravity"}
 HISTORY_DIRNAME = ".ai-history"
 
 
@@ -260,6 +261,106 @@ SOURCES = [
 ]
 
 
+# ---------------------------------------------------------------- Antigravity (Google)
+# 对话本体 ~/.gemini/antigravity/conversations/*.pb 是加密的；但它自己的搜索索引
+# conversation_summaries.db 里存了用户/助手的明文和每一步的字节位置，用它还原对话（只读）。
+_ag_cache = {}  # db path -> (mtimes, sessions)
+
+
+def antigravity_dbs():
+    return glob.glob(os.path.join(HOME, ".gemini", "antigravity*", "conversation_summaries.db"))
+
+
+def _ag_ms(s):
+    if not s:
+        return 0
+    m = re.match(r"(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)(\.\d+)?(.*)", str(s))
+    if not m:
+        return 0
+    frac = (m.group(2) or ".0")[:7]
+    try:
+        return int(dt.datetime.fromisoformat(m.group(1).replace(" ", "T") + frac + (m.group(3) or "+00:00"))
+                   .timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
+def _ag_cwd(uris):
+    try:
+        lst = json.loads(uris or "[]")
+    except ValueError:
+        return ""
+    for u in lst:
+        if isinstance(u, str) and u.startswith("file:///"):
+            p = unquote(u[len("file:///"):]).replace("/", "\\")
+            return p[0].upper() + p[1:] if len(p) > 1 and p[1] == ":" else p
+    return ""
+
+
+def _ag_steps(body, offs):
+    if not body or not offs:
+        return []
+    try:
+        offs = json.loads(offs)
+    except ValueError:
+        return []
+    b, out = body.encode("utf-8"), []
+    for i, (step, o) in enumerate(offs):
+        e = offs[i + 1][1] if i + 1 < len(offs) else len(b)
+        out.append((step, b[o:e].decode("utf-8", "replace").strip()))
+    return out
+
+
+def load_antigravity(dbp):
+    try:
+        key = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in (dbp, dbp + "-wal"))
+    except OSError:
+        return {}
+    c = _ag_cache.get(dbp)
+    if c and c[0] == key:
+        return c[1]
+    out = {}
+    try:
+        db = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=2)
+        meta = {r[0]: r[1:] for r in db.execute(
+            "select conversation_id, title, workspace_uris, last_modified_time, last_user_input_time, "
+            "nesting_depth, killed from conversation_summaries")}
+        chunks = {}
+        for cid, ci, uo, ao, title, ub, ab in db.execute(
+                "select c0, c1, c8, c9, c10, c13, c14 from conversations_fts_content order by c0, c1"):
+            chunks.setdefault(cid, []).append((ci, uo, ao, title, ub, ab))
+        db.close()
+    except sqlite3.Error as e:
+        print(f"[Antigravity] 读不了 {dbp}: {e}")
+        return {}
+    for cid, rows in chunks.items():
+        m = meta.get(cid, ("", "", "", "", 0, 0))
+        if m[4]:  # 子任务（嵌套对话）不单独显示
+            continue
+        title, steps = m[0], []
+        for ci, uo, ao, t, ub, ab in rows:
+            if ci is not None and int(ci) < 0:
+                title = title or t
+                continue
+            steps += [(st, "user", x) for st, x in _ag_steps(ub, uo)]
+            steps += [(st, "assistant", x) for st, x in _ag_steps(ab, ao)]
+        steps.sort(key=lambda x: x[0])
+        end = _ag_ms(m[2]) or _ag_ms(m[3])
+        msgs = []
+        for i, (st, role, text) in enumerate(steps):
+            if not text:
+                continue
+            if msgs and msgs[-1]["role"] == role == "assistant":
+                msgs[-1]["text"] += "\n\n" + text  # 同一轮的多段回复合成一条
+                continue
+            msgs.append({"role": role, "text": text, "ts": end})
+        if msgs:
+            out[cid] = {"agent": "antigravity", "id": cid, "cwd": _ag_cwd(m[1]), "title": title or "",
+                        "messages": msgs, "path": dbp}
+    _ag_cache[dbp] = (key, out)
+    return out
+
+
 # ---------------------------------------------------------------- index with mtime cache
 class Index:
     def __init__(self):
@@ -303,6 +404,14 @@ class Index:
                         continue
                     if s["messages"] and s["cwd"]:
                         sessions[(agent, s["id"])] = s
+            for dbp in antigravity_dbs():
+                for sid, ag in load_antigravity(dbp).items():
+                    if ("antigravity", sid) in hidden:
+                        continue
+                    if not ag["title"]:
+                        first = next((m["text"] for m in ag["messages"] if m["role"] == "user"), "")
+                        ag["title"] = first.splitlines()[0][:40] if first else ""
+                    sessions[("antigravity", sid)] = ag
             for p in list(self.cache):
                 if p not in seen:
                     del self.cache[p]
@@ -312,8 +421,9 @@ class Index:
     def workspaces(self):
         ws = {}
         for s in self.sessions.values():
-            key = norm_ws(s["cwd"])
-            w = ws.setdefault(key, {"key": key, "path": s["cwd"], "sessions": [], "agents": {}})
+            key = norm_ws(s["cwd"]) or NO_WS_KEY
+            w = ws.setdefault(key, {"key": key, "path": s["cwd"] or tr("未选择工作区的会话", "Sessions without a workspace"),
+                                    "nocwd": not s["cwd"], "sessions": [], "agents": {}})
             first_user = next((m["text"] for m in s["messages"] if m["role"] == "user"), "")
             start = s["messages"][0]["ts"]
             end = s["messages"][-1]["ts"]
@@ -560,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "prompt": handoff_prompt(s, rel, data.get("target"))})
             elif u.path == "/api/export_all":
                 key = data.get("workspace")
-                ss = [s for s in INDEX.sessions.values() if norm_ws(s["cwd"]) == key]
+                ss = [s for s in INDEX.sessions.values() if (norm_ws(s["cwd"]) or NO_WS_KEY) == key]
                 files = [export_session(s)[0] for s in ss]
                 self.send_json({"count": len(files),
                                 "folder": os.path.join(ss[0]["cwd"], HISTORY_DIRNAME) if ss else ""})
