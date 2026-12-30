@@ -10,7 +10,6 @@
 """
 import datetime as dt
 import glob
-import hashlib
 import json
 import os
 import random
@@ -20,6 +19,7 @@ import sqlite3
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -100,7 +100,7 @@ def canonical_cwd(cwd):
 
 def running(agent):
     try:
-        out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True,
+        out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace",
                              timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.lower()
     except Exception:
         return False
@@ -152,7 +152,8 @@ def merge_turns(messages, lead="（以下是之前的对话）"):
 
 def synced_title(session):
     name = AGENT_NAMES[session["agent"]]
-    title = session["title"] or tr("未命名", "Untitled")
+    # 来回同步时不要一层层叠加「[来自X] [来自Y]」
+    title = re.sub(r"^(\[(来自|from )[^\]]*\]\s*)+", "", session["title"] or "") or tr("未命名", "Untitled")
     return (tr(f"[来自{name}] ", f"[from {name}] ") + title)[:120]
 
 
@@ -671,10 +672,10 @@ def append_claude(entry, turns):
 
 # ---------------------------------------------------------------- Antigravity
 # Antigravity 的对话由它自己的后台（language_server.exe，只监听本机）管理，不能直接写文件。
-# 它自带「从 Claude Code 导入对话」：这里临时写一个 Claude 格式的文件，只让它导入这一个，然后删掉。
+# 写入办法：先建一个空对话，再把消息作为“附加步骤”放进去；给已有对话追加也是同一步，对话 id 不变。
 # 这是未公开的内部接口，Antigravity 更新后可能变化；它必须正在运行。
 AG_DAEMON = os.path.join(HOME, ".gemini", "antigravity", "daemon")
-TEMP_IMPORTS = set()  # 导入用的临时文件，读取 Claude 记录时跳过
+AG_PROJECTS = os.path.join(HOME, ".gemini", "config", "projects")
 
 
 def ag_connection():
@@ -722,64 +723,124 @@ def ag_delete(cid):
         ag_call("DeleteCascadeTrajectory", {"cascadeId": cid})
 
 
-def ag_import(messages, cwd, title):
-    """把消息导入成一个新的 Antigravity 对话，返回 (cascade_id, 步数)。"""
-    ag_connection()  # 没运行就先报错，不留临时文件
-    sid = str(uuid.uuid4())
-    base = {"isSidechain": False, "userType": "external", "cwd": cwd, "sessionId": sid,
-            "version": "2.1.0", "gitBranch": ""}
-    recs, _ = claude_records(base, merge_turns(messages), "claude-opus-5-5", None, now_ms())
-    folder = claude_project_dir(cwd)
-    made = not os.path.isdir(folder)
-    path = os.path.join(folder, f"{sid}.jsonl")
-    TEMP_IMPORTS.add(os.path.normcase(path))
+def ag_messages(cid):
+    """这段对话的消息（和聊天中心显示的切分方式一致）、步数；不存在时返回 None。"""
+    if not ag_exists(cid):
+        return None
+    steps = ag_call("GetCascadeTrajectory", {"cascadeId": cid}).get("trajectory", {}).get("steps", [])
+    out = []
+    for x in steps:
+        if "userInput" in x:
+            u = x["userInput"]
+            role, text = "user", u.get("userResponse") or "".join(i.get("text", "") for i in u.get("items", []))
+        elif "plannerResponse" in x:
+            role, text = "assistant", x["plannerResponse"].get("modifiedResponse") or x["plannerResponse"].get("response", "")
+        else:
+            continue
+        text = text.strip()
+        if not text:
+            continue
+        if out and out[-1]["role"] == role == "assistant":
+            out[-1]["text"] += "\n\n" + text
+        else:
+            out.append({"role": role, "text": text, "ts": ts_ms((x.get("metadata") or {}).get("createdAt"))})
+    return out, len(steps)
+
+
+def ts_ms(t):
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", t or "")
+    return int(dt.datetime.fromisoformat(m.group(1) + "+00:00").timestamp() * 1000) if m else 0
+
+
+def ag_new_steps(messages):
+    steps, t = [], now_ms()
+    for m in messages:
+        base = {"status": "CORTEX_STEP_STATUS_DONE", "metadata": {"createdAt": iso(m.get("ts") or t)}}
+        if m["role"] == "user":
+            steps.append({"type": "CORTEX_STEP_TYPE_USER_INPUT", **base,
+                          "userInput": {"items": [{"text": m["text"]}], "userResponse": m["text"]}})
+        else:
+            steps.append({"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", **base, "plannerResponse": {"response": m["text"]}})
+    return steps
+
+
+def uri_path(uri):
+    p = urllib.parse.unquote(uri or "")
+    return p[8:].replace("/", "\\") if p.startswith("file:///") else ""
+
+
+def ag_project(cwd):
+    """工作区对应的 Antigravity 项目 id；还没有就建一个，这样对话才会出现在这个工作区下面。"""
+    for f in glob.glob(os.path.join(AG_PROJECTS, "*.json")):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                p = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        for r in (p.get("projectResources") or {}).get("resources", []):  # git 仓库多包一层 gitFolder
+            uri = r.get("folderUri") or (r.get("gitFolder") or {}).get("folderUri")
+            if uri and same_path(uri_path(uri), cwd):
+                return p["id"]
+    pid = str(uuid.uuid4())
+    uri = "file:///" + urllib.parse.quote(cwd[0].lower() + cwd[1:].replace("\\", "/"), safe="/")
+    res = {"folderUri": uri}
+    if os.path.exists(os.path.join(cwd, ".git")):
+        res = {"gitFolder": res}
+    ag_call("CreateProject", {"project": {"id": pid, "name": os.path.basename(cwd) or cwd,
+                                          "projectResources": {"resources": [res]}}})
+    return pid
+
+
+AG_NO_MODEL = 9999  # 必须用数字：不认识的名字会被忽略并改用默认模型，不认识的数字会原样保留、报“找不到模型”
+
+
+def ag_append(cid, messages):
+    """把消息原样加到对话末尾，不让 Antigravity 的模型回复。返回加完后的步数。"""
+    before = ag_call("GetCascadeTrajectory", {"cascadeId": cid})
+    if "RUNNING" in str(before.get("status")):
+        raise RuntimeError(tr("这段对话在 Antigravity 里正在运行，等它回复完再同步", "This conversation is still running in Antigravity. Sync after it finishes."))
+    n = len(before["trajectory"].get("steps", []))
+    steps = ag_new_steps(messages)
+    want = n + len(steps)
+    # 加完步骤后 Antigravity 会接着调用模型。这里指定一个不存在的模型，它在本机就会停下，不会把内容发出去；
+    # 代价是末尾多一条报错步骤，随后去掉。
     try:
-        write_jsonl(path, recs)
-        # 会话 ID = 文件完整路径的哈希前 8 位 + 文件名。直接算，省掉一次很慢的检测；算法变了再用检测兜底。
-        guess = f"session:claude:{hashlib.sha256(path.encode('utf-8')).hexdigest()[:8]}:{sid}.jsonl"
-        r = ag_call("ImportExternalAgentMigrations", {"selectedSessionIds": [guess]}, timeout=120)
-        if not r.get("importedSessions"):
-            found = [x["id"] for x in ag_call("DetectExternalAgentMigrations", {}).get("chatSessions", [])
-                     if x.get("id", "").endswith(f"{sid}.jsonl")]
-            if len(found) != 1:
-                raise RuntimeError(tr("Antigravity 没有识别出这段对话，无法导入",
-                                      "Antigravity did not recognize the conversation, so it can't be imported"))
-            r = ag_call("ImportExternalAgentMigrations", {"selectedSessionIds": found}, timeout=120)
-    finally:
-        if os.path.exists(path):
-            os.remove(path)
-        if made and os.path.isdir(folder) and not os.listdir(folder):
-            os.rmdir(folder)
-    cid = next((x.get("cascadeId") for x in r.get("importedSessions", []) if x.get("cascadeId")), None)
-    if not cid:
-        raise RuntimeError(tr("Antigravity 导入失败：", "Antigravity import failed: ") + "; ".join(r.get("warnings", [])))
-    steps = ag_steps(cid) or 0
-    if steps < len(recs):  # 没导全就撤掉，不留半截对话
-        ag_delete(cid)
-        raise RuntimeError(tr(f"Antigravity 只导入了 {steps}/{len(recs)} 条，已撤回",
-                              f"Antigravity imported only {steps}/{len(recs)} messages; rolled back"))
+        ag_call("SendUserCascadeMessage", {"cascadeId": cid, "additionalSteps": steps, "blocking": True, "propagateError": True,
+                                           "cascadeConfig": {"plannerConfig": {"requestedModel": {"model": AG_NO_MODEL}}}})
+    except RuntimeError as e:
+        if "model" not in str(e):
+            raise
+    now = ag_call("GetCascadeTrajectory", {"cascadeId": cid})["trajectory"].get("steps", [])
+    if len(now) < want or [x.get("type") for x in now[n:want]] != [x["type"] for x in steps]:
+        raise RuntimeError(tr(f"Antigravity 只写入了 {len(now) - n}/{len(steps)} 条", f"Antigravity stored only {len(now) - n}/{len(steps)} messages"))
+    if len(now) > want:
+        try:
+            ag_call("RevertToCascadeStep", {"cascadeId": cid, "stepIndex": want - 1, "conversationOnly": True})
+        except RuntimeError as e:  # 去不掉只是多一条提示，消息都在
+            print("[Antigravity] 清理提示失败：", e)
+    return want
+
+
+def ag_create(messages, cwd, title):
+    """新建一段对话，返回 (id, 步数)。没有工作区的放在 Antigravity 的「无项目」里。"""
+    cid = str(uuid.uuid4())
+    ag_call("StartCascade", {"cascadeId": cid, "source": "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT",
+                             "trajectoryType": "CORTEX_TRAJECTORY_TYPE_CASCADE",
+                             "projectEnvConfig": {"projectId": ag_project(cwd) if cwd else "outside-of-project",
+                                                  "defaultProjectEnvironment": {}}})
     try:
+        steps = ag_append(cid, messages)
         ag_call("UpdateConversationAnnotations",
                 {"cascadeId": cid, "annotations": {"title": title}, "mergeAnnotations": True})
-    except Exception as e:  # 标题改不了不影响对话本身
-        print("[Antigravity] 改标题失败：", e)
+    except Exception:
+        ag_delete(cid)
+        raise
     return cid, steps
 
 
 def inject_antigravity(session, cwd):
-    cid, steps = ag_import(session["messages"], cwd, synced_title(session))
+    cid, steps = ag_create(session["messages"], cwd, synced_title(session))
     return {"target_id": cid, "target_session_id": cid, "files": [], "backup": None, "db": [], "target_steps": steps}
-
-
-def replace_antigravity(entry, session):
-    """它的导入不能往旧对话里追加：导入完整的新对话，再删掉没被继续聊过的旧副本。"""
-    old = entry["target_session_id"]
-    new = inject_antigravity(session, entry["cwd"])
-    if ag_steps(old) == entry.get("target_steps"):  # 导入期间也没人在旧副本里聊
-        ag_delete(old)
-    fields = {k: new[k] for k in ("target_id", "target_session_id", "target_steps")}
-    update_entry(entry["target_id"], **fields)
-    entry.update(fields)
 
 
 APPENDERS = {"codex": append_codex, "workbuddy": append_workbuddy, "claude": append_claude}
@@ -822,16 +883,17 @@ def current_account(target):
     return None
 
 
-def copy_owner(e):
-    """同步出去的副本属于对方 app 的哪个账号（从副本本身读，不依赖记录）。"""
+def owner_of(agent, sid):
+    """这条会话属于对方 app 的哪个账号；查不到返回 None。"""
     try:
-        if e["target"] == "claude" and len(e["files"]) > 1:
-            return os.path.basename(os.path.dirname(os.path.dirname(e["files"][1])))
-        if e["target"] in ("codex", "workbuddy"):
-            dbp, sql = (CODEX_DB, "select creator_account_id from threads where id=?") if e["target"] == "codex" \
+        if agent == "claude":
+            m = claude_meta(sid)
+            return os.path.basename(os.path.dirname(os.path.dirname(m))) if m else None
+        if agent in ("codex", "workbuddy"):
+            dbp, sql = (CODEX_DB, "select creator_account_id from threads where id=?") if agent == "codex" \
                 else (WB_DB, "select user_id from sessions where id=?")
             db = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=5)
-            r = db.execute(sql, (e.get("target_session_id") or e["target_id"],)).fetchone()
+            r = db.execute(sql, (sid,)).fetchone()
             db.close()
             return r[0] if r else None
     except Exception:
@@ -839,31 +901,46 @@ def copy_owner(e):
     return None
 
 
-def find_entry(source_agent, source_id, target):
-    """最近一次把这段对话同步到 target、对方会话文件还在、且属于对方当前登录账号的记录。"""
-    cur = current_account(target)
-    for e in reversed(history()):
-        if (e.get("target") == target and not e.get("undone") and not e.get("target_deleted")
-                and e["source"]["agent"] == source_agent
-                and e["source"]["id"] == source_id
-                and (target == "antigravity" or e["files"] and file_present(e["files"][0]))):
-            e.setdefault("target_session_id", e["target_id"] if target != "claude"
-                         else os.path.splitext(os.path.basename(e["files"][0]))[0])
-            owner = copy_owner(e)
-            if cur and owner and owner != cur:
-                continue  # 副本在别的账号下：当前账号看不到，不往里追加，改为新建
-            return e
-    return None
+def claude_meta(sid):
+    """Claude 桌面端里对应这条会话的 local_*.json（优先当前账号）。"""
+    cur, found = claude_current_account()[0], []
+    for f in glob.glob(os.path.join(CLAUDE_APP_SESSIONS, "*", "*", "local_*.json")):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                if json.load(fh).get("cliSessionId") == sid:
+                    found.append(f)
+        except (OSError, ValueError):
+            continue
+    return next((f for f in found if cur and cur in f), found[0] if found else None)
 
 
-def append(entry, session, new_messages):
-    turns = merge_turns(new_messages, lead="（接上文）")
-    if entry["target"] == "antigravity":
-        replace_antigravity(entry, session)
-    else:
-        APPENDERS[entry["target"]](entry, turns)
-    return {"appended": len(new_messages), "turns": len(turns), "running": running(entry["target"]),
-            "cwd": entry["cwd"], "target": entry["target"], "target_id": entry["target_id"]}
+def appendable(agent, session):
+    """能不能直接往这条会话后面加：要属于当前账号，且格式是现在的格式。"""
+    cur, owner = current_account(agent), owner_of(agent, session["id"])
+    if cur and owner and cur != owner:
+        return False
+    if agent == "codex":
+        ensure_plain(re.sub(r"\.zst$", "", session["path"]))
+        with open(re.sub(r"\.zst$", "", session["path"]), encoding="utf-8") as f:
+            return any('"item_completed"' in line for line in f)
+    return True
+
+
+def backup_file(path):
+    d = os.path.join(BACKUP_DIR, "sessions")
+    os.makedirs(d, exist_ok=True)
+    shutil.copy2(path, os.path.join(d, f"{dt.datetime.now():%Y%m%d-%H%M%S-%f}_{os.path.basename(path)}"))
+    for f in sorted(glob.glob(os.path.join(d, "*")))[:-60]:
+        os.remove(f)
+
+
+def append_to(agent, session, messages):
+    """把 messages 追加到这条会话（不管它是同步出来的副本还是原对话）。追加前先备份对话文件。"""
+    path = re.sub(r"\.zst$", "", session["path"])
+    backup_file(path)
+    files = [path] + ([claude_meta(session["id"]) or ""] if agent == "claude" else [])
+    APPENDERS[agent]({"target_session_id": session["id"], "files": files},
+                     merge_turns(messages, lead="（接上文）"))
 
 
 def update_entry(target_id, /, **fields):

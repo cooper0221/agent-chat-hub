@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 
+import links
 import native_sync as ns
 
 DEL_LOG = os.path.join(ns.HUB_DIR, "deleted.jsonl")
@@ -205,9 +206,9 @@ def _delete_antigravity(session, trash_dir):
 def _restore_antigravity(e, hist):
     with open(e["ag_backup"], encoding="utf-8") as f:
         b = json.load(f)
-    cwd = b.get("cwd") or os.path.expanduser("~")
-    cid, steps = ns.ag_import(b["messages"], cwd, b.get("title") or "")
+    cid, steps = ns.ag_create(b["messages"], b.get("cwd"), b.get("title") or "")
     e["restored_id"] = cid
+    links.rename("antigravity", e["id"], cid)
     for h in hist:  # 恢复后是新的对话 ID，同步记录跟着改
         if h.get("target_deleted") == e["del_id"]:
             h.update(target_id=cid, target_session_id=cid, target_steps=steps, target_msgs=steps)

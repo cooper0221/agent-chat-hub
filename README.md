@@ -24,8 +24,8 @@ Everything runs locally. Nothing is uploaded anywhere.
 - **Sync to another agent.** Writes a conversation into Claude, Codex, WorkBuddy or Antigravity as a real
   session in the same workspace, so it shows up in that app's session list and you can keep chatting.
   - Synced sessions go to the account currently signed in to the target app.
-  - Incremental: syncing again appends only new messages. If you already continued the copy in
-    the target app, it asks before creating a fresh copy instead.
+  - Incremental, in both directions: a conversation has one entry in the hub and at most one session per agent.
+    Syncing adds only the messages the other side is missing, to that same session, even if you continued on both sides.
   - Every sync can be undone.
 - **Delete everywhere.** Deleting a session in the hub deletes it in its own app too (optionally
   its synced copies), using each app's own delete mechanism. Deleted sessions can be restored
@@ -46,7 +46,7 @@ Everything runs locally. Nothing is uploaded anywhere.
 | Claude Code (Claude desktop app, Code tab) | `~/.claude/projects/*/*.jsonl` | transcript + desktop session metadata in `%APPDATA%\Claude\claude-code-sessions\<account>\<org>\` |
 | Codex (desktop / CLI / IDE) | `~/.codex/sessions/**/rollout-*.jsonl[.zst]`, `~/.codex/archived_sessions/` | rollout file + `state_5.sqlite` thread row + `session_index.jsonl` |
 | WorkBuddy | `~/.workbuddy/projects/*/*.jsonl` | session file + `workbuddy.db` session/space rows |
-| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (its search index) | through Antigravity's own local import (it must be running) |
+| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (its search index) | through Antigravity's own local service (it must be running) |
 
 Notes:
 
@@ -57,7 +57,7 @@ Notes:
   `codex` command must be on your PATH. Sessions spawned internally by Codex (e.g. guardian
   sub-agents) are hidden.
 - **WorkBuddy:** delete is WorkBuddy's own soft delete (`deleted_at`).
-- **Antigravity:** sync, delete and restore go through its undocumented local service, so Antigravity must be running and an update may break them. An updated copy replaces the old one unless you continued it there. Restoring keeps message text only.
+- **Antigravity:** sync, delete and restore go through its undocumented local service, so Antigravity must be running and an update may break them. Synced chats go into the Antigravity project for the same folder (created if missing). Restoring keeps message text only.
 
 ## Safety
 
@@ -104,6 +104,7 @@ This produces `dist\AgentChatHub\AgentChatHub.exe`. Create a shortcut to it if y
 |---|---|
 | `agent_chat_hub.py` | Parsers for the three agents, workspace index, local HTTP server and API |
 | `hub_page.html` | The whole UI (single file, no build step) |
+| `links.py` | Conversation index: which sessions are the same conversation, and which messages each one has |
 | `native_sync.py` | Writes conversations as native sessions; incremental append; undo |
 | `session_delete.py` | Delete / restore in each app |
 | `app.py` | Desktop entry: pywebview window, tray icon, single instance |

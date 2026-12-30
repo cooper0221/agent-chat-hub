@@ -389,9 +389,16 @@ function renderChat(){
   $('#copyHand').onclick=()=>handoff(others[0]);$('#delBtn').onclick=()=>deleteSession();$('#backSs').onclick=()=>view('ss');
   renderSynced();
 }
-function renderSynced(){
-  const h=SYNC.filter(e=>e.source.agent===curS.agent&&e.source.id===curS.id&&!e.undone);
-  $('#synced').innerHTML=h.length?L('已同步：','Synced: ')+h.map(e=>`<span><span class="dot ${e.target}">${NAMES[e.target]}</span> ${t(e.appended_at||e.at)}${e.appended_at?L(' 更新',' updated'):''} <a href="#" data-undo="${esc(e.target_id)}">${L('撤销','Undo')}</a></span>`).join(''):'';
+async function renderSynced(){
+  const me=curS,at=e=>e.agent+'|'+e.id;let links=[];
+  try{links=await post('/api/link',{agent:me.agent,id:me.id})}catch(e){}
+  if(curS!==me)return;
+  if(!Array.isArray(links))links=[];
+  const H=Object.fromEntries(SYNC.filter(e=>!e.undone&&!e.target_deleted&&e.source.agent===me.agent&&e.source.id===me.id).map(e=>[e.target+'|'+(e.target_session_id||e.target_id),e]));
+  $('#synced').innerHTML=links.length?L('同一段对话：','Same conversation: ')+links.map(k=>{const e=H[at(k)],n=[];
+    if(k.to_send)n.push(L(`有 ${k.to_send} 条待同步过去`,`${k.to_send} to send`));
+    if(k.to_receive)n.push(L(`那边多 ${k.to_receive} 条`,`${k.to_receive} more there`));
+    return `<span title="${esc(k.title||'')}"><span class="dot ${k.agent}">${NAMES[k.agent]}</span> ${n.join(L('，',', '))||L('已是最新','up to date')}${e?` <a href="#" data-undo="${esc(e.target_id)}">${L('撤销','Undo')}</a>`:''}</span>`}).join(''):'';
   document.querySelectorAll('[data-undo]').forEach(x=>x.onclick=async ev=>{ev.preventDefault();
     if(!confirm(L('撤销后，这个同步出去的会话会从对方应用里删除（包括在对方那边继续聊的内容）。确定？','Undoing removes the synced session from the other app, including anything you added there. Continue?')))return;
     const r=await post('/api/undo',{target_id:x.dataset.undo});
@@ -402,22 +409,15 @@ async function refreshSync(){SYNC=await (await fetch('/api/sync_history')).json(
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Hub':'1'},body:JSON.stringify(body)});return r.json()}
 async function copy(text){try{await navigator.clipboard.writeText(text);return true}catch(e){
   const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok}}
-async function nativeSync(to,btn,forceNew){
-  btn.disabled=true;const old=btn.textContent;btn.textContent=to==='antigravity'?L('同步中，约半分钟…','Syncing, about 30 s…'):L('同步中…','Syncing…');
+async function nativeSync(to,btn){
+  btn.disabled=true;const old=btn.textContent;btn.textContent=L('同步中…','Syncing…');
   const from=NAMES[curS.agent],T=NAMES[to];
   const reload=to==='claude'?L(`\n\nClaude 桌面端需要重启（完全退出再打开）才会显示最新内容。`,`\n\nRestart the Claude desktop app (quit fully, then reopen) to see it.`):L(`\n\n如果没看到，刷新或重启一下 ${T}。`,`\n\nIf you don't see it, refresh or restart ${T}.`);
-  try{const r=await post('/api/native_sync',{agent:curS.agent,id:curS.id,target:to,force_new:!!forceNew});
+  try{const r=await post('/api/native_sync',{agent:curS.agent,id:curS.id,target:to});
     if(r.error)return toast(L('同步失败：','Sync failed: ')+r.error,15000,1);
-    if(r.status==='up_to_date')return toast(L(`${T} 里的副本已是最新，没有新消息需要同步。`,`The copy in ${T} is already up to date.`));
-    if(r.status==='forked'){
-      const why=r.reason==='legacy'?L(`这段对话之前同步到 ${T} 时，还没有记录同步到第几条，无法确定从哪里开始追加。`,`This conversation was synced to ${T} before progress tracking existed, so it's unclear where to append from.`)
-        :L(`你已经在 ${T} 的副本里接着聊了 ${r.extra} 条，两边的对话分叉了，再把这边的新消息追加过去会让上下文混乱。`,`You already continued the copy in ${T} (${r.extra} more messages). The two conversations have diverged, so appending here would mix up the context.`);
-      if(confirm(why+L(`\n\n要在 ${T} 里新建一个包含完整最新对话的副本吗？\n（原来那个副本保留不动）`,`\n\nCreate a new copy in ${T} with the full, latest conversation?\n(The existing copy is left untouched.)`))){
-        btn.disabled=false;btn.textContent=old;return nativeSync(to,btn,true)}
-      return;
-    }
-    if(r.status==='appended'&&to==='antigravity')toast(L(`已更新 ${T} 里的副本，加入 ${r.appended} 条新消息。`,`Updated the copy in ${T} with ${r.appended} new messages.`)+reload,10000);
-    else if(r.status==='appended')toast(L(`已把 ${r.appended} 条新消息追加到 ${T} 里原来那个会话「[来自${from}] …」。`,`Appended ${r.appended} new messages to the existing session in ${T}.`)+reload,10000);
+    const back=r.reverse?L(`\n\n${T} 那边还有 ${r.reverse} 条这里没有的消息。要拿过来，就打开 ${T} 的这段对话，点“同步到 ${from}”。`,`\n\n${T} also has ${r.reverse} messages that aren't here. To bring them over, open the conversation in ${T} and sync it to ${from}.`):'';
+    if(r.status==='up_to_date')toast(L(`${T} 里的这段对话已是最新，没有新消息需要同步。`,`The conversation in ${T} is already up to date.`)+back,back?12000:undefined);
+    else if(r.status==='appended')toast(L(`已把 ${r.appended} 条新消息加到 ${T} 里的同一段对话。`,`Added ${r.appended} new messages to the same conversation in ${T}.`)+back+reload,12000);
     else toast(L(`已同步到 ${T}\n在 ${T} 里打开工作区「${base(r.cwd)}」，找标题为「[来自${from}] …」的会话，点开即可继续对话。`,`Synced to ${T}.\nOpen the "${base(r.cwd)}" workspace in ${T} and look for the session titled "[from ${from}] …" to continue.`)+reload,12000);
     await refreshSync();
   }finally{btn.disabled=false;btn.textContent=old}

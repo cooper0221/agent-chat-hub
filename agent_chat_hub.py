@@ -27,6 +27,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+import links
 import native_sync
 import session_delete
 from native_sync import tr, ui_lang
@@ -255,8 +256,7 @@ def parse_workbuddy(path):
 
 
 SOURCES = [
-    ("claude", lambda: [p for p in glob.glob(os.path.join(CLAUDE_DIR, "*", "*.jsonl"))
-                        if os.path.normcase(p) not in native_sync.TEMP_IMPORTS], parse_claude),
+    ("claude", lambda: glob.glob(os.path.join(CLAUDE_DIR, "*", "*.jsonl")), parse_claude),
     ("codex", codex_files, parse_codex),
     ("workbuddy", lambda: glob.glob(os.path.join(WB_DIR, "*", "*.jsonl")), parse_workbuddy),
 ]
@@ -510,50 +510,72 @@ def handoff_prompt(s, rel, target):
             f"请先阅读这个文件了解上下文和进度，然后简要说明你理解到的当前状态，再接着帮我继续。")
 
 
-# ---------------------------------------------------------------- smart sync (append / up to date / forked)
-def target_msg_count(target, session_id):
-    if target == "antigravity":  # 搜索索引更新有延迟，直接问它自己（没运行会提示先打开）
-        return native_sync.ag_steps(session_id)
-    t = INDEX.get(target, session_id)
-    return len(t["messages"]) if t else None
+# ---------------------------------------------------------------- smart sync
+def live_session(agent, sid):
+    """这条会话现在的样子。Antigravity 的搜索索引更新有延迟，所以它开着时直接问它自己。"""
+    s = INDEX.get(agent, sid)
+    if agent != "antigravity":
+        return s
+    try:
+        r = native_sync.ag_messages(sid)
+    except RuntimeError:
+        return s
+    return {**(s or {"agent": agent, "id": sid, "cwd": "", "title": ""}), "messages": r[0], "steps": r[1]} if r else None
 
 
-def smart_sync(s, target, force_new=False):
-    """
-    同一段对话再次同步到同一个智能体时：
-      * 对方会话没被继续聊过 → 只把新增消息追加进去；
-      * 没有新消息            → 返回 up_to_date；
-      * 对方已经接着聊过（分叉）→ 返回 forked，由用户决定是否新建副本。
-    """
-    INDEX.refresh()
-    s = INDEX.get(s["agent"], s["id"]) or s
-    entry = None if force_new else native_sync.find_entry(s["agent"], s["id"], target)
-    if entry:
-        now_count = target_msg_count(target, entry["target_session_id"])
-        if now_count is None:  # 对方会话已被删掉 → 当作从没同步过
-            entry = None
-        elif "synced_msgs" not in entry or "target_msgs" not in entry:
-            return {"status": "forked", "reason": "legacy", "target": target}
-        elif now_count > entry["target_msgs"]:
-            return {"status": "forked", "reason": "continued", "target": target,
-                    "extra": now_count - entry["target_msgs"]}
+def smart_sync(s, target):
+    """一段对话在每个智能体里只对应一条会话（见 links.py）。同步＝把对方缺的消息补进对方那条会话；对方还没有才新建。"""
+    with links.LOCK:
+        INDEX.refresh()
+        links.migrate(INDEX.get)
+        s = live_session(s["agent"], s["id"]) or s
+        if target == s["agent"]:
+            raise ValueError(tr("不能同步给自己", "Cannot sync a session to its own agent"))
+        if target == "antigravity":
+            native_sync.ag_connection()  # 没运行就先提示
+        link = links.find(s["agent"], s["id"])
+        if link:
+            link = json.loads(json.dumps(link))  # 改副本，全部成功才保存
+            links.absorb(link, s["agent"], s["messages"])
         else:
-            new = s["messages"][entry["synced_msgs"]:]
-            if not new:
-                return {"status": "up_to_date", "target": target, "cwd": entry["cwd"]}
-            r = native_sync.append(entry, s, new)
+            link = links.create(s)
+        mine = set(link["members"][s["agent"]]["has"])
+        out = {"target": target, "cwd": s["cwd"], "running": native_sync.running(target)}
+        m = link["members"].get(target)
+        t = live_session(target, m["id"]) if m else None
+        if t:
+            links.absorb(link, target, t["messages"])
+        if t and native_sync.appendable(target, t):
+            todo = links.missing(link, target)
+            out["reverse"] = len(set(link["members"][target]["has"]) - mine)  # 对方有、这边没有的
+            if not todo:
+                links.save(link)
+                return {**out, "status": "up_to_date"}
+            msgs = [link["log"][i] for i in todo]
+            has = link["members"][target]["has"] + todo
+            if target == "antigravity":
+                native_sync.ag_append(t["id"], msgs)
+                links.add_member(link, target, t["id"], native_sync.ag_messages(t["id"])[0], has)
+            else:
+                path = t["path"]
+                if os.path.getmtime(path) != m.get("mtime") and time.time() - os.path.getmtime(path) < 10:
+                    raise RuntimeError(tr("对方正在这段对话里回复，等它停下来再同步", "The other agent is still replying in this conversation. Sync after it finishes."))
+                native_sync.append_to(target, t, msgs)
+                INDEX.refresh()
+                t = INDEX.get(target, t["id"])
+                links.add_member(link, target, t["id"], t["messages"], has)
+                link["members"][target]["mtime"] = os.path.getmtime(t["path"])
+            links.save(link)
+            native_sync.update_entry(link["members"][target]["id"], appended_at=native_sync.now_ms())
             INDEX.refresh()
-            native_sync.update_entry(entry["target_id"], synced_msgs=len(s["messages"]),
-                                     target_msgs=target_msg_count(target, entry["target_session_id"]) or 0,
-                                     appended_at=native_sync.now_ms())
-            r["status"] = "appended"
-            return r
-    r = native_sync.sync(s, target)
-    INDEX.refresh()
-    native_sync.update_entry(r["target_id"], synced_msgs=len(s["messages"]),
-                             target_msgs=target_msg_count(target, r["target_session_id"]) or 0)
-    r["status"] = "created"
-    return r
+            return {**out, "status": "appended", "appended": len(msgs)}
+        r = native_sync.sync({**s, "messages": link["log"]}, target)
+        INDEX.refresh()
+        sid = r["target_session_id"]
+        links.add_member(link, target, sid, live_session(target, sid)["messages"])
+        links.save(link)
+        native_sync.update_entry(r["target_id"], synced_msgs=len(link["log"]), target_msgs=link["members"][target]["seen"])
+        return {**out, "status": "created", "target_id": r["target_id"], "reverse": 0}
 
 
 # ---------------------------------------------------------------- delete
@@ -648,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
                 s = INDEX.get(data.get("agent"), data.get("id"))
                 if not s:
                     return self.send_json({"error": tr("会话不存在", "Session not found")}, 404)
-                return self.send_json(smart_sync(s, data.get("target"), bool(data.get("force_new"))))
+                return self.send_json(smart_sync(s, data.get("target")))
             if u.path == "/api/delete":
                 return self.send_json(delete_with_copies(data.get("agent"), data.get("id"), bool(data.get("copies"))))
             if u.path == "/api/restore":
@@ -658,7 +680,13 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/copies":
                 return self.send_json(live_copies(data.get("agent"), data.get("id")))
             if u.path == "/api/undo":
-                return self.send_json(native_sync.undo(data.get("target_id")))
+                e = next((x for x in native_sync.history() if x.get("target_id") == data.get("target_id")), None)
+                r = native_sync.undo(data.get("target_id"))
+                links.drop(e["target"], e.get("target_session_id") or e["target_id"])
+                return self.send_json(r)
+            if u.path == "/api/link":
+                links.migrate(INDEX.get)
+                return self.send_json(links.status(data.get("agent"), data.get("id"), live_session))
             if u.path == "/api/handoff":
                 s = INDEX.get(data.get("agent"), data.get("id"))
                 if not s:
