@@ -191,12 +191,29 @@ def _delete_codex(sid, path, trash_dir):
     return {"codex_backup": {"file": backup_file, "path": path, "row": row, "name": name}}
 
 
-def _delete_hub_only(sid, path, trash_dir):
-    """Antigravity 的对话文件是加密的，没法在它那边删：只在聊天中心里隐藏，恢复即重新显示。"""
-    return {"hub_only": True}
+def _delete_antigravity(session, trash_dir):
+    """用 Antigravity 自己的接口删除。删前把消息备份下来，恢复时重新导入（工具调用细节不保留）。"""
+    ns.ag_connection()  # 没运行就先报错
+    os.makedirs(trash_dir, exist_ok=True)
+    bak = os.path.join(trash_dir, "antigravity.json")
+    with open(bak, "w", encoding="utf-8") as f:
+        json.dump({k: session.get(k) for k in ("id", "cwd", "title", "messages")}, f, ensure_ascii=False)
+    ns.ag_delete(session["id"])
+    return {"ag_backup": bak}
 
 
-DELETERS = {"claude": _delete_claude, "workbuddy": _delete_workbuddy, "codex": _delete_codex, "antigravity": _delete_hub_only}
+def _restore_antigravity(e, hist):
+    with open(e["ag_backup"], encoding="utf-8") as f:
+        b = json.load(f)
+    cwd = b.get("cwd") or os.path.expanduser("~")
+    cid, steps = ns.ag_import(b["messages"], cwd, b.get("title") or "")
+    e["restored_id"] = cid
+    for h in hist:  # 恢复后是新的对话 ID，同步记录跟着改
+        if h.get("target_deleted") == e["del_id"]:
+            h.update(target_id=cid, target_session_id=cid, target_steps=steps, target_msgs=steps)
+
+
+DELETERS = {"claude": _delete_claude, "workbuddy": _delete_workbuddy, "codex": _delete_codex}
 
 
 # ---------------------------------------------------------------- public
@@ -206,6 +223,8 @@ def delete(session):
     trash_dir = os.path.join(TRASH, del_id)
     if agent == "claude" and claude_desktop_running():
         info = {"pending": True, "path": path, "moves": []}  # 等 Claude 退出后再删
+    elif agent == "antigravity":
+        info = _delete_antigravity(session, trash_dir)
     else:
         info = DELETERS[agent](sid, path, trash_dir)
     entry = {"del_id": del_id, "at": ns.now_ms(), "agent": agent, "id": sid, "title": session.get("title"),
@@ -251,6 +270,10 @@ def restore(del_id):
     e = next((x for x in entries if x["del_id"] == del_id and not x.get("restored")), None)
     if not e:
         raise ValueError(ns.tr("找不到这条删除记录", "Deletion record not found"))
+    if e.get("ag_backup"):
+        hist = ns.history()
+        _restore_antigravity(e, hist)
+        ns._rewrite_log(hist)
     restored_src = set()
     for src, dst in reversed(e.get("moves", [])):
         if src is None:  # Claude 的删除标记

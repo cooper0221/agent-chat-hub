@@ -18,7 +18,7 @@ Agent Chat Hub 读取这三个智能体在本机的聊天记录，按工作区�
 - **统一查看**：三个智能体的所有会话按工作区分组；可按文件夹、按智能体筛选，支持搜索；
   Markdown 渲染（表格、带复制按钮的代码块）。
 - **所有账号**：本机上每个智能体登录过的所有账号的记录都会显示。
-- **同步到其他智能体**：把对话写成 Claude / Codex / WorkBuddy 同一工作区里的真实会话，在对方的会话列表里能看到，点开就能继续聊。
+- **同步到其他智能体**：把对话写成 Claude / Codex / WorkBuddy / Antigravity 同一工作区里的真实会话，在对方的会话列表里能看到，点开就能继续聊。
   - 写入目标应用**当前登录的账号**。
   - 增量同步：再次同步只追加新消息；如果你已经在对方那边接着聊过，会先问你是否新建一份。
   - 每次同步都可以撤销。
@@ -36,7 +36,7 @@ Agent Chat Hub 读取这三个智能体在本机的聊天记录，按工作区�
 | Claude Code（Claude 桌面端 Code 标签页） | `~/.claude/projects/*/*.jsonl` | 对话文件 + `%APPDATA%\Claude\claude-code-sessions\<账号>\<组织>\` 里的会话信息 |
 | Codex（桌面端 / CLI / IDE 插件） | `~/.codex/sessions/**/rollout-*.jsonl[.zst]`、`~/.codex/archived_sessions/` | rollout 文件 + `state_5.sqlite` 会话行 + `session_index.jsonl` |
 | WorkBuddy | `~/.workbuddy/projects/*/*.jsonl` | 会话文件 + `workbuddy.db` 的会话 / 空间行 |
-| Antigravity | `~/.gemini/antigravity/conversation_summaries.db`（它的搜索索引；`.pb` 对话文件是加密的） | 只读，不能作为同步目标 |
+| Antigravity | `~/.gemini/antigravity/conversation_summaries.db`（它的搜索索引） | 通过 Antigravity 自带的本机导入功能（需要它正在运行） |
 
 说明：
 
@@ -45,7 +45,7 @@ Agent Chat Hub 读取这三个智能体在本机的聊天记录，按工作区�
 - **Codex**：永久删除通过 Codex 自己的 `codex app-server`（`thread/delete`）完成，需要 `codex` 命令在 PATH 里。
   Codex 内部的子代理会话（如 guardian）不显示。
 - **WorkBuddy**：删除使用 WorkBuddy 自己的软删除（`deleted_at`）。
-- **Antigravity**：只读。「隐藏」只在聊天中心里隐藏，不改动 Antigravity。
+- **Antigravity**：同步、删除、恢复都通过它未公开的本机后台接口，所以 Antigravity 必须正在运行，它更新后也可能失效。更新副本时会用新的完整对话替换旧副本；如果你在旧副本里接着聊过，则不会动它。恢复只保留消息文字。
 
 ## 安全措施
 

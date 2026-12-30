@@ -255,16 +255,16 @@ def parse_workbuddy(path):
 
 
 SOURCES = [
-    ("claude", lambda: glob.glob(os.path.join(CLAUDE_DIR, "*", "*.jsonl")), parse_claude),
+    ("claude", lambda: [p for p in glob.glob(os.path.join(CLAUDE_DIR, "*", "*.jsonl"))
+                        if os.path.normcase(p) not in native_sync.TEMP_IMPORTS], parse_claude),
     ("codex", codex_files, parse_codex),
     ("workbuddy", lambda: glob.glob(os.path.join(WB_DIR, "*", "*.jsonl")), parse_workbuddy),
 ]
 
 
 # ---------------------------------------------------------------- Antigravity (Google)
-# 对话本体 ~/.gemini/antigravity/conversations/*.pb 是加密的；但它自己的搜索索引
-# conversation_summaries.db 里存了用户/助手的明文和每一步的字节位置，用它还原对话（只读）。
-_ag_cache = {}  # db path -> (mtimes, sessions)
+# 对话本体格式不公开（.pb 加密，新版是 .db）；但它自己的搜索索引
+# conversation_summaries.db 里存了用户/助手的明文和每一步的字节位置，用它还原对话。
 
 
 def antigravity_dbs():
@@ -312,13 +312,6 @@ def _ag_steps(body, offs):
 
 
 def load_antigravity(dbp):
-    try:
-        key = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in (dbp, dbp + "-wal"))
-    except OSError:
-        return {}
-    c = _ag_cache.get(dbp)
-    if c and c[0] == key:
-        return c[1]
     out = {}
     try:
         db = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=2)
@@ -346,10 +339,14 @@ def load_antigravity(dbp):
             steps += [(st, "assistant", x) for st, x in _ag_steps(ab, ao)]
         steps.sort(key=lambda x: x[0])
         end = _ag_ms(m[2]) or _ag_ms(m[3])
-        msgs = []
-        for i, (st, role, text) in enumerate(steps):
+        msgs, last = [], None
+        for st, role, text in steps:
             if not text:
                 continue
+            if last == (st, role):  # 同一步太长时会被索引切成几段
+                msgs[-1]["text"] += text
+                continue
+            last = (st, role)
             if msgs and msgs[-1]["role"] == role == "assistant":
                 msgs[-1]["text"] += "\n\n" + text  # 同一轮的多段回复合成一条
                 continue
@@ -357,7 +354,6 @@ def load_antigravity(dbp):
         if msgs:
             out[cid] = {"agent": "antigravity", "id": cid, "cwd": _ag_cwd(m[1]), "title": title or "",
                         "messages": msgs, "path": dbp}
-    _ag_cache[dbp] = (key, out)
     return out
 
 
@@ -516,6 +512,8 @@ def handoff_prompt(s, rel, target):
 
 # ---------------------------------------------------------------- smart sync (append / up to date / forked)
 def target_msg_count(target, session_id):
+    if target == "antigravity":  # 搜索索引更新有延迟，直接问它自己（没运行会提示先打开）
+        return native_sync.ag_steps(session_id)
     t = INDEX.get(target, session_id)
     return len(t["messages"]) if t else None
 

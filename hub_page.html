@@ -217,7 +217,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
   <h1>Agent Chat Hub</h1></div>
   <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
   <input type="search" id="q" placeholder="搜索工作区或会话标题" data-en-ph="Search workspaces or session titles"><kbd>Ctrl K</kbd></div>
-  <div class="hbtns"><button class="iconbtn" id="langBtn" title="切换语言 / Switch language"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><span id="langLbl">EN</span></button><button class="iconbtn" id="apBtn" title="外观：主题、字体、字号" data-en-title="Appearance: theme, font, size"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span data-en="Appearance">外观</span></button><button class="iconbtn" id="refresh" title="重新读取三个智能体的记录" data-en-title="Reload history from all three agents"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg><span>刷新</span></button></div>
+  <div class="hbtns"><button class="iconbtn" id="langBtn" title="切换语言 / Switch language"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><span id="langLbl">EN</span></button><button class="iconbtn" id="apBtn" title="外观：主题、字体、字号" data-en-title="Appearance: theme, font, size"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span data-en="Appearance">外观</span></button><button class="iconbtn" id="refresh" title="重新读取所有智能体的记录" data-en-title="Reload history from all three agents"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg><span>刷新</span></button></div>
 </header>
 <main>
   <div class="col" id="wsCol">
@@ -250,7 +250,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
 <div id="toast"></div>
 <script>
 const NAMES={claude:'Claude',codex:'Codex',workbuddy:'WorkBuddy',antigravity:'Antigravity'};
-const TARGETS=['claude','codex','workbuddy'];  // Antigravity 的记录是加密的，只能读，不能写入
+const TARGETS=Object.keys(NAMES);
 let fAgent='',DELETED=[],delOpen=false;
 let WS=[],curWs=null,curS=null,show={claude:1,codex:1,workbuddy:1,antigravity:1},SYNC=[],tmpOpen=false;
 const $=s=>document.querySelector(s);
@@ -371,7 +371,7 @@ function renderChat(){
   const s=curS,a=s.agent,others=TARGETS.filter(x=>x!==a);
   $('#chat').innerHTML=`<div class="chat-head"><button class="back" id="backSs">← ${L('会话列表','Sessions')}</button>
     <div class="headrow"><span class="agent ${a}">${NAMES[a]}</span><span class="sp"></span>
-    <button class="ghost danger" id="delBtn" title="${a==='antigravity'?L('只在聊天中心里隐藏（Antigravity 的记录是加密的，无法从这里删除）',"Hide in Agent Chat Hub only (Antigravity's records are encrypted and can't be deleted from here)"):L(`删除这个会话，${NAMES[a]} 里也会同步删除`,`Delete this session, also in ${NAMES[a]}`)}">${a==='antigravity'?L('隐藏','Hide'):L('删除','Delete')}</button></div>
+    <button class="ghost danger" id="delBtn" title="${L(`删除这个会话，${NAMES[a]} 里也会同步删除`,`Delete this session, also in ${NAMES[a]}`)}">${L('删除','Delete')}</button></div>
     <div class="t">${esc(s.title||L('(无标题)','(untitled)'))}</div>
     <div class="meta">${L(s.messages.length+' 条消息',s.messages.length+' messages')} · ${t(s.messages[0]?.ts)} – ${t(s.messages.at(-1)?.ts)}</div>
     <div class="syncbar"><span class="lbl">${L('同步到同一工作区：','Sync to the same workspace in:')}</span>
@@ -403,7 +403,7 @@ async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'C
 async function copy(text){try{await navigator.clipboard.writeText(text);return true}catch(e){
   const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok}}
 async function nativeSync(to,btn,forceNew){
-  btn.disabled=true;const old=btn.textContent;btn.textContent=L('同步中…','Syncing…');
+  btn.disabled=true;const old=btn.textContent;btn.textContent=to==='antigravity'?L('同步中，约半分钟…','Syncing, about 30 s…'):L('同步中…','Syncing…');
   const from=NAMES[curS.agent],T=NAMES[to];
   const reload=to==='claude'?L(`\n\nClaude 桌面端需要重启（完全退出再打开）才会显示最新内容。`,`\n\nRestart the Claude desktop app (quit fully, then reopen) to see it.`):L(`\n\n如果没看到，刷新或重启一下 ${T}。`,`\n\nIf you don't see it, refresh or restart ${T}.`);
   try{const r=await post('/api/native_sync',{agent:curS.agent,id:curS.id,target:to,force_new:!!forceNew});
@@ -416,7 +416,8 @@ async function nativeSync(to,btn,forceNew){
         btn.disabled=false;btn.textContent=old;return nativeSync(to,btn,true)}
       return;
     }
-    if(r.status==='appended')toast(L(`已把 ${r.appended} 条新消息追加到 ${T} 里原来那个会话「[来自${from}] …」。`,`Appended ${r.appended} new messages to the existing session in ${T}.`)+reload,10000);
+    if(r.status==='appended'&&to==='antigravity')toast(L(`已更新 ${T} 里的副本，加入 ${r.appended} 条新消息。`,`Updated the copy in ${T} with ${r.appended} new messages.`)+reload,10000);
+    else if(r.status==='appended')toast(L(`已把 ${r.appended} 条新消息追加到 ${T} 里原来那个会话「[来自${from}] …」。`,`Appended ${r.appended} new messages to the existing session in ${T}.`)+reload,10000);
     else toast(L(`已同步到 ${T}\n在 ${T} 里打开工作区「${base(r.cwd)}」，找标题为「[来自${from}] …」的会话，点开即可继续对话。`,`Synced to ${T}.\nOpen the "${base(r.cwd)}" workspace in ${T} and look for the session titled "[from ${from}] …" to continue.`)+reload,12000);
     await refreshSync();
   }finally{btn.disabled=false;btn.textContent=old}
@@ -425,7 +426,7 @@ async function deleteSession(){
   const s=curS,A=NAMES[s.agent];
   const how={claude:L('Claude 里的这个会话会被删除。如果 Claude 正在运行，会等你退出 Claude 后自动删除，下次打开时就没了','The session is deleted in Claude. If Claude is running, it is deleted after you quit Claude'),
     workbuddy:L('WorkBuddy 里的这个会话会被删除（和在 WorkBuddy 里手动删除一样）','The session is deleted in WorkBuddy, the same as deleting it there'),
-    antigravity:L('只在聊天中心里隐藏，Antigravity 里的会话不受影响（它的记录是加密的，无法从这里删除）',"It is only hidden in Agent Chat Hub; Antigravity itself is not changed (its records are encrypted and can't be deleted from here)"),
+    antigravity:L('Antigravity 里的这个会话会被删除（需要 Antigravity 正在运行）。恢复时会重新导入成一个新对话，只保留消息文字','The session is deleted in Antigravity, which must be running. Restoring re-imports it as a new conversation with message text only'),
     codex:L('Codex 里的这个会话会被永久删除（调用 Codex 自己的删除功能，删除前会先备份）',"The session is permanently deleted in Codex using Codex's own delete (backed up first)")}[s.agent];
   if(!confirm(L(`删除「${s.title||'无标题'}」？\n\n${how}。\n\n删除后可以在左侧「最近删除」里恢复。`,`Delete "${s.title||'untitled'}"?\n\n${how}.\n\nYou can restore it from "Recently deleted" on the left.`)))return;
   const copies=await post('/api/copies',{agent:s.agent,id:s.id});

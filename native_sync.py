@@ -10,6 +10,7 @@
 """
 import datetime as dt
 import glob
+import hashlib
 import json
 import os
 import random
@@ -18,6 +19,8 @@ import shutil
 import sqlite3
 import subprocess
 import time
+import urllib.error
+import urllib.request
 import uuid
 
 HOME = os.path.expanduser("~")
@@ -34,7 +37,7 @@ CLAUDE_APP_SESSIONS = os.path.join(HOME, "AppData", "Roaming", "Claude", "claude
 
 AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "workbuddy": "WorkBuddy", "antigravity": "Antigravity"}
 PROCESS_NAMES = {"codex": ["codex.exe"], "workbuddy": ["workbuddy-app.exe"], "claude": ["claude.exe"],
-                 "antigravity": ["Antigravity.exe"]}
+                 "antigravity": ["antigravity.exe"]}
 
 
 # ---------------------------------------------------------------- language
@@ -666,10 +669,124 @@ def append_claude(entry, turns):
         os.replace(tmp, meta_path)
 
 
+# ---------------------------------------------------------------- Antigravity
+# Antigravity 的对话由它自己的后台（language_server.exe，只监听本机）管理，不能直接写文件。
+# 它自带「从 Claude Code 导入对话」：这里临时写一个 Claude 格式的文件，只让它导入这一个，然后删掉。
+# 这是未公开的内部接口，Antigravity 更新后可能变化；它必须正在运行。
+AG_DAEMON = os.path.join(HOME, ".gemini", "antigravity", "daemon")
+TEMP_IMPORTS = set()  # 导入用的临时文件，读取 Claude 记录时跳过
+
+
+def ag_connection():
+    """正在运行的 Antigravity 后台 (端口, 本机令牌)。令牌只用来访问 127.0.0.1，不保存、不输出。"""
+    for f in sorted(glob.glob(os.path.join(AG_DAEMON, "hub_*.json")), key=os.path.getmtime, reverse=True)[:5]:
+        try:
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(fh)
+            out = subprocess.run(["tasklist", "/fo", "csv", "/nh", "/fi", f"PID eq {int(d['pid'])}"],
+                                 capture_output=True, text=True, errors="replace", timeout=10,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.lower()
+            if '"language_server.exe"' in out and d.get("httpPort"):
+                return int(d["httpPort"]), d["csrfToken"]
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            continue
+    raise RuntimeError(tr("Antigravity 没有在运行，请先打开它再试", "Antigravity isn't running. Open it and try again."))
+
+
+def ag_call(method, body, timeout=60):
+    port, token = ag_connection()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/{method}",
+                                 json.dumps(body).encode("utf-8"),
+                                 {"Content-Type": "application/json", "x-codeium-csrf-token": token})
+    try:  # 不走系统代理，请求只到本机
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Antigravity {method}: HTTP {e.code} {e.read()[:200].decode('utf-8', 'replace')}") from None
+
+
+def ag_exists(cid):
+    db = os.path.join(HOME, ".gemini", "antigravity", "conversations", cid)
+    return os.path.exists(db + ".pb") or os.path.exists(db + ".db")
+
+
+def ag_steps(cid):
+    """这段对话现在有多少步；已经不存在时返回 None。"""
+    if not ag_exists(cid):
+        return None
+    return int(ag_call("GetCascadeTrajectory", {"cascadeId": cid}).get("numTotalSteps") or 0)
+
+
+def ag_delete(cid):
+    if ag_exists(cid):
+        ag_call("DeleteCascadeTrajectory", {"cascadeId": cid})
+
+
+def ag_import(messages, cwd, title):
+    """把消息导入成一个新的 Antigravity 对话，返回 (cascade_id, 步数)。"""
+    ag_connection()  # 没运行就先报错，不留临时文件
+    sid = str(uuid.uuid4())
+    base = {"isSidechain": False, "userType": "external", "cwd": cwd, "sessionId": sid,
+            "version": "2.1.0", "gitBranch": ""}
+    recs, _ = claude_records(base, merge_turns(messages), "claude-opus-5-5", None, now_ms())
+    folder = claude_project_dir(cwd)
+    made = not os.path.isdir(folder)
+    path = os.path.join(folder, f"{sid}.jsonl")
+    TEMP_IMPORTS.add(os.path.normcase(path))
+    try:
+        write_jsonl(path, recs)
+        # 会话 ID = 文件完整路径的哈希前 8 位 + 文件名。直接算，省掉一次很慢的检测；算法变了再用检测兜底。
+        guess = f"session:claude:{hashlib.sha256(path.encode('utf-8')).hexdigest()[:8]}:{sid}.jsonl"
+        r = ag_call("ImportExternalAgentMigrations", {"selectedSessionIds": [guess]}, timeout=120)
+        if not r.get("importedSessions"):
+            found = [x["id"] for x in ag_call("DetectExternalAgentMigrations", {}).get("chatSessions", [])
+                     if x.get("id", "").endswith(f"{sid}.jsonl")]
+            if len(found) != 1:
+                raise RuntimeError(tr("Antigravity 没有识别出这段对话，无法导入",
+                                      "Antigravity did not recognize the conversation, so it can't be imported"))
+            r = ag_call("ImportExternalAgentMigrations", {"selectedSessionIds": found}, timeout=120)
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+        if made and os.path.isdir(folder) and not os.listdir(folder):
+            os.rmdir(folder)
+    cid = next((x.get("cascadeId") for x in r.get("importedSessions", []) if x.get("cascadeId")), None)
+    if not cid:
+        raise RuntimeError(tr("Antigravity 导入失败：", "Antigravity import failed: ") + "; ".join(r.get("warnings", [])))
+    steps = ag_steps(cid) or 0
+    if steps < len(recs):  # 没导全就撤掉，不留半截对话
+        ag_delete(cid)
+        raise RuntimeError(tr(f"Antigravity 只导入了 {steps}/{len(recs)} 条，已撤回",
+                              f"Antigravity imported only {steps}/{len(recs)} messages; rolled back"))
+    try:
+        ag_call("UpdateConversationAnnotations",
+                {"cascadeId": cid, "annotations": {"title": title}, "mergeAnnotations": True})
+    except Exception as e:  # 标题改不了不影响对话本身
+        print("[Antigravity] 改标题失败：", e)
+    return cid, steps
+
+
+def inject_antigravity(session, cwd):
+    cid, steps = ag_import(session["messages"], cwd, synced_title(session))
+    return {"target_id": cid, "target_session_id": cid, "files": [], "backup": None, "db": [], "target_steps": steps}
+
+
+def replace_antigravity(entry, session):
+    """它的导入不能往旧对话里追加：导入完整的新对话，再删掉没被继续聊过的旧副本。"""
+    old = entry["target_session_id"]
+    new = inject_antigravity(session, entry["cwd"])
+    if ag_steps(old) == entry.get("target_steps"):  # 导入期间也没人在旧副本里聊
+        ag_delete(old)
+    fields = {k: new[k] for k in ("target_id", "target_session_id", "target_steps")}
+    update_entry(entry["target_id"], **fields)
+    entry.update(fields)
+
+
 APPENDERS = {"codex": append_codex, "workbuddy": append_workbuddy, "claude": append_claude}
 
 
-INJECTORS = {"codex": inject_codex, "workbuddy": inject_workbuddy, "claude": inject_claude}
+INJECTORS = {"codex": inject_codex, "workbuddy": inject_workbuddy, "claude": inject_claude,
+             "antigravity": inject_antigravity}
 
 
 # ---------------------------------------------------------------- public API
@@ -728,7 +845,8 @@ def find_entry(source_agent, source_id, target):
     for e in reversed(history()):
         if (e.get("target") == target and not e.get("undone") and not e.get("target_deleted")
                 and e["source"]["agent"] == source_agent
-                and e["source"]["id"] == source_id and e["files"] and file_present(e["files"][0])):
+                and e["source"]["id"] == source_id
+                and (target == "antigravity" or e["files"] and file_present(e["files"][0]))):
             e.setdefault("target_session_id", e["target_id"] if target != "claude"
                          else os.path.splitext(os.path.basename(e["files"][0]))[0])
             owner = copy_owner(e)
@@ -740,12 +858,15 @@ def find_entry(source_agent, source_id, target):
 
 def append(entry, session, new_messages):
     turns = merge_turns(new_messages, lead="（接上文）")
-    APPENDERS[entry["target"]](entry, turns)
+    if entry["target"] == "antigravity":
+        replace_antigravity(entry, session)
+    else:
+        APPENDERS[entry["target"]](entry, turns)
     return {"appended": len(new_messages), "turns": len(turns), "running": running(entry["target"]),
             "cwd": entry["cwd"], "target": entry["target"], "target_id": entry["target_id"]}
 
 
-def update_entry(target_id, **fields):
+def update_entry(target_id, /, **fields):
     entries = history()
     for x in entries:
         if x.get("target_id") == target_id:
@@ -778,6 +899,8 @@ def undo(target_id):
     e = next((x for x in entries if x.get("target_id") == target_id and not x.get("undone")), None)
     if not e:
         raise ValueError(tr("找不到这条同步记录", "Sync record not found"))
+    if e["target"] == "antigravity":
+        ag_delete(e.get("target_session_id") or e["target_id"])
     for f in e["files"]:
         for x in (f, f + ".zst"):
             if os.path.exists(x):

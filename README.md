@@ -21,7 +21,7 @@ Everything runs locally. Nothing is uploaded anywhere.
 - **Unified viewer.** All sessions from all three agents, grouped by workspace, with filters by
   folder and by agent, search, and Markdown rendering (tables, code blocks with copy buttons).
 - **Every account.** Shows history from every account you have used in each agent on this computer.
-- **Sync to another agent.** Writes a conversation into Claude, Codex or WorkBuddy as a real
+- **Sync to another agent.** Writes a conversation into Claude, Codex, WorkBuddy or Antigravity as a real
   session in the same workspace, so it shows up in that app's session list and you can keep chatting.
   - Synced sessions go to the account currently signed in to the target app.
   - Incremental: syncing again appends only new messages. If you already continued the copy in
@@ -46,7 +46,7 @@ Everything runs locally. Nothing is uploaded anywhere.
 | Claude Code (Claude desktop app, Code tab) | `~/.claude/projects/*/*.jsonl` | transcript + desktop session metadata in `%APPDATA%\Claude\claude-code-sessions\<account>\<org>\` |
 | Codex (desktop / CLI / IDE) | `~/.codex/sessions/**/rollout-*.jsonl[.zst]`, `~/.codex/archived_sessions/` | rollout file + `state_5.sqlite` thread row + `session_index.jsonl` |
 | WorkBuddy | `~/.workbuddy/projects/*/*.jsonl` | session file + `workbuddy.db` session/space rows |
-| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (its search index; the `.pb` files are encrypted) | read-only — not a sync target |
+| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (its search index) | through Antigravity's own local import (it must be running) |
 
 Notes:
 
@@ -57,7 +57,7 @@ Notes:
   `codex` command must be on your PATH. Sessions spawned internally by Codex (e.g. guardian
   sub-agents) are hidden.
 - **WorkBuddy:** delete is WorkBuddy's own soft delete (`deleted_at`).
-- **Antigravity:** read-only. "Hide" only hides the chat in Agent Chat Hub; Antigravity itself is not changed.
+- **Antigravity:** sync, delete and restore go through its undocumented local service, so Antigravity must be running and an update may break them. An updated copy replaces the old one unless you continued it there. Restoring keeps message text only.
 
 ## Safety
 
