@@ -102,16 +102,12 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
 .filters{position:sticky;top:0;z-index:2;background:var(--side);padding:12px 12px 8px;display:flex;flex-direction:column;gap:10px}
 .filters label{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--faint);font-weight:500}
 .filters input,.filters select{font:inherit;font-size:13px;font-weight:400;color:var(--text);background:var(--rowhover);border:1px solid transparent;border-radius:9px;padding:6px 10px;outline:none;width:100%}
+.filters select{cursor:pointer}.filters select option{background:var(--chatbg);color:var(--text)}
 .filters input:focus,.filters select:focus{border-color:var(--line);background:var(--chatbg)}
 .filters .row{display:flex;gap:6px;align-items:center;min-height:22px}
 .filters .clear{font-size:12px;padding:2px 8px;color:var(--sub);display:none;border:0;background:none}
 .filters .clear:hover{color:var(--text);background:var(--rowhover)}
 .filters.active .clear{display:inline-block}
-.agentseg{display:flex;gap:2px;flex-wrap:wrap;background:var(--rowhover);border-radius:9px;padding:2px}
-.agentseg span{flex:1 1 auto;justify-content:center;font-size:11.5px;font-weight:500;padding:3px 5px;gap:4px;border-radius:7px;cursor:pointer;user-select:none;color:var(--sub);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-.agentseg span:hover{color:var(--text)}
-.agentseg span[data-a]::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--c)}
-.agentseg span.on{color:var(--text);background:var(--chatbg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .sec{padding:14px 16px 4px;font-size:11.5px;color:var(--faint);font-weight:500;display:flex;align-items:center;gap:6px}
 .sec.toggle{cursor:pointer;user-select:none}.sec.toggle:hover{color:var(--sub)}
 /* sidebar rows (workspaces & sessions) */
@@ -225,7 +221,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(220px,280px) minmax(280px,
       <label><span data-en="Filter by workspace">按工作区筛选</span>
         <input id="fWs" list="wsNames" placeholder="输入或选择文件夹名" data-en-ph="Type or pick a folder name" autocomplete="off"><datalist id="wsNames"></datalist></label>
       <label><span data-en="Filter by agent">按智能体筛选</span>
-        <div class="agentseg" id="fAgent"><span data-v="" class="on" data-en="All">全部</span><span data-a="claude" class="claude">Claude</span><span data-a="codex" class="codex">Codex</span><span data-a="workbuddy" class="workbuddy">WorkBuddy</span><span data-a="antigravity" class="antigravity">Antigravity</span></div></label>
+        <select id="fAgent"><option value="" data-en="All">全部</option><option value="claude">Claude</option><option value="codex">Codex</option><option value="workbuddy">WorkBuddy</option><option value="antigravity">Antigravity</option></select></label>
       <div class="row"><span id="fCount" style="font-size:12px;color:var(--faint)"></span><span style="flex:1"></span><button class="clear" id="fClear" data-en="Clear">清除筛选</button></div>
     </div>
     <div id="wsList"></div>
@@ -455,8 +451,8 @@ async function exportAll(){
   const r=await post('/api/export_all',{workspace:curWs.key});
   toast(r.error?L('失败：','Failed: ')+r.error:L(`已导出 ${r.count} 个会话到\n${r.folder}`,`Exported ${r.count} sessions to\n${r.folder}`),8000,!!r.error);
 }
-function setAgent(v){fAgent=v;document.querySelectorAll('#fAgent span').forEach(x=>x.classList.toggle('on',(x.dataset.a||'')===v));renderWs();if(curWs)renderSs()}
-document.querySelectorAll('#fAgent span').forEach(x=>x.onclick=()=>setAgent(fAgent===(x.dataset.a||'')?'':(x.dataset.a||'')));
+function setAgent(v){fAgent=v;$('#fAgent').value=v;renderWs();if(curWs)renderSs()}
+$('#fAgent').onchange=e=>{show={claude:1,codex:1,workbuddy:1,antigravity:1};setAgent(e.target.value)};
 $('#fWs').oninput=()=>{renderWs();const fw=$('#fWs').value.trim().toLowerCase();
   const exact=WS.filter(w=>!isTmp(w)&&base(w.path).toLowerCase()===fw);if(exact.length===1&&exact[0]!==curWs)pickWs(exact[0].key)};
 $('#fClear').onclick=()=>{$('#fWs').value='';show={claude:1,codex:1,workbuddy:1,antigravity:1};setAgent('')};
